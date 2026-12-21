@@ -1,5 +1,5 @@
 // Playing together, without browsers: smooth movement over a bad connection, five rooms talking to each other, rubbish from outside, the email rule, and no secrets in the code
-import { readFileSync, readdirSync } from 'fs'; import { animalOf } from '../src/animal.js'; import { Room, Track, follow, openBot, openMe, packBot, packMe } from '../src/net.js'; import { Brain } from '../src/squirrel.js'
+import { readFileSync, readdirSync } from 'fs'; import { animalOf } from '../src/animal.js'; import { Room, Track, follow, openBot, openMe, packBot, packMe } from '../src/net.js'; import { Brain } from '../src/squirrel.js'; import { loud, side } from '../src/voice.js'
 let bad = 0, seed = 5; const ok = (n, c, x = '') => { console.log(c ? 'ok  ' : 'FAIL', n, x); if (!c) bad++ }, rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647
 // ---- somebody runs in a circle at 6.8 m/s; packets are late, out of order or lost
 for (const [name, dt, lat, jit, loss, most, jerk] of [['direct link', 1 / 15, .04, .03, .05, .1, 5], ['through the channel', 1 / 3, .12, .08, .02, .8, 25]]) {
@@ -8,6 +8,8 @@ for (const [name, dt, lat, jit, loss, most, jerk] of [['direct link', 1 / 15, .0
   ok(`${name}: moves evenly`, off < most && worst < jerk, `at most ${off.toFixed(2)} m off its path, speed off by at most ${worst.toFixed(1)} m/s in any of ${n} frames`)
 }
 { const T = new Track(), s = o => openMe(packMe({ x: 0, y: 0, heading: 0, speed: 0, ...o })); T.push(0, s({}), 10); T.push(5, s({ x: .3, speed: 6 }), 15); T.at(14.9); const a = T.at(15).x, b = T.at(15.05).x; ok('starts moving without a jump after standing still', a < .25 && b >= a, `${a.toFixed(2)} then ${b.toFixed(2)}`); T.push(5.07, s({ x: 60 }), 15.07); ok('a jump to another viewpoint is not a slide', [15.08, 15.1, 15.14, 15.2].every(t => { const x = T.at(t).x; return x < 1.5 || x === 60 })) }
+// ---- voices: loud beside you, silent at 25 m, never louder further away
+{ let last = 2, down = true; for (let d = 0; d < 60; d += .1) { const v = loud(d); if (v > last + 1e-9 || v < 0 || v > 1) down = false; last = v } ok('a voice gets quieter with the distance', down && loud(3) === 1 && Math.abs(loud(8) - .5) < .01 && loud(15) > .1 && loud(15) < .3 && loud(25) === 0 && loud(NaN) === 0, [3, 8, 15, 20, 25].map(d => `${d} m ${Math.round(loud(d) * 100)}%`).join(', ')); const e = { x: 1, y: 1, yaw: Math.PI / 2 }; ok('left is left', side(e, -4, 1) < -.7 && side(e, 6, 1) > .7 && Math.abs(side(e, 1, 6)) < .01 && side(e, 1, 1) === -0) }
 // ---- what other browsers send is not trusted
 ok('rubbish is refused', [null, 5, 'x', [], [1, 2], Array(8).fill('a'), [NaN, 0, 0, 0, 0, 0, 0, 0], [Infinity, 0, 0, 0, 0, 0, 0, 0], Array(9).fill(0)].every(v => openMe(v) === null)); { const s = openMe([1e9, -1e9, 0, 1e9, 0, 99, 0, 1]); ok('nobody leaves the campus', s.x === 84 && s.y === -73 && s.speed === 14 && s.lift === 3) }
 // ---- five rooms on one channel, slow path only

@@ -2,7 +2,7 @@
 import { execFileSync, execFile, spawn } from 'child_process'; import { existsSync, mkdtempSync, readdirSync, rmSync } from 'fs'; import { tmpdir } from 'os'; import { join } from 'path'
 const bin = () => { const c = ['/Applications/Postgres.app/Contents/Versions/latest/bin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']; try { for (const v of readdirSync('/usr/lib/postgresql').sort().reverse()) c.unshift(`/usr/lib/postgresql/${v}/bin`) } catch { } return c.find(d => existsSync(join(d, 'initdb'))) }
 export async function tempPostgres() {
-  const B = bin(); if (!B) return null; const dir = mkdtempSync(join(tmpdir(), 'mc-')), env = { ...process.env, LC_ALL: 'C' }; execFileSync(join(B, 'initdb'), ['-D', dir + '/d', '-U', 'postgres', '-A', 'trust', '--no-sync'], { stdio: 'ignore', env })
+  const B = bin(); if (!B) return null; const dir = mkdtempSync(join(tmpdir(), 'mc-')), env = { ...process.env, LC_ALL: 'C' }; execFileSync(join(B, 'initdb'), ['-D', dir + '/d', '-U', 'postgres', '-A', 'trust', '-E', 'UTF8', '--no-sync'], { stdio: 'ignore', env })
   const p = spawn(join(B, 'postgres'), ['-D', dir + '/d', '-k', dir, '-c', 'listen_addresses=', '-c', 'fsync=off'], { stdio: 'ignore', env }), args = ['-h', dir, '-U', 'postgres', '-d', 'postgres', '-X', '-q', '-A', '-t', '-v', 'ON_ERROR_STOP=1']
   const sql = q => new Promise((ok, no) => execFile(join(B, 'psql'), [...args, '-c', q], { env }, (e, out, err) => e ? no(Error(err.trim().split('\n')[0])) : ok(out.trim()))), file = f => execFileSync(join(B, 'psql'), [...args, '-f', f], { env, stdio: ['ignore', 'ignore', 'pipe'] })
   for (let i = 0; ; i++) { try { await sql('select 1'); break } catch (e) { if (i > 50) throw e; await new Promise(r => setTimeout(r, 100)) } }

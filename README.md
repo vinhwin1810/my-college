@@ -36,6 +36,7 @@ Không đăng nhập vẫn chơi một mình được. Đăng nhập (Clerk) th�
 
 - **Clerk** giữ tài khoản. **Supabase** lưu bảng `players` (email, tên, con vật) và bảng `seats` (5 chỗ). Luật ở [supabase/schema.sql](supabase/schema.sql): mỗi người chỉ đọc và sửa được hồ sơ của chính mình, và bảng `seats` chỉ có đúng 5 dòng nên không thể có người thứ 6.
 - Chuyển động đi thẳng giữa các trình duyệt (WebRTC), khoảng 15 đến 20 lần mỗi giây. Supabase Realtime chỉ dùng để tìm nhau, và làm đường dự phòng 3 lần mỗi giây khi hai máy không nối thẳng được. Vì nối thẳng nên máy của những người đang chơi chung biết địa chỉ IP của nhau.
+- **Nói chuyện:** bấm nút mic hoặc phím `V`. Mic luôn tắt khi mới vào, và tắt là trả mic lại cho máy ngay. Đứng dưới 3 m nghe rõ 100%, 8 m còn một nửa, 25 m là im hẳn và máy cũng ngừng gửi giọng. Đứng bên nào nghe lệch bên đó. Trong bảng "Chơi cùng bạn" có âm lượng từng người (0 đến 200%), âm lượng chung và nút không nghe một người, những thứ này chỉ có tác dụng ở máy bạn. Giọng đi thẳng giữa các trình duyệt, không ghi lại, không qua máy chủ. Hai mạng chặn nối thẳng thì vẫn thấy nhau nhưng không nghe được nhau, game sẽ báo.
 - Đóng trang là trả chỗ ngay. Mất mạng hoặc tắt máy thì chỗ trống lại sau 90 giây. Để trang chạy ngầm 5 phút cũng trả chỗ.
 
 Cài đặt một lần:
@@ -47,12 +48,12 @@ Cài đặt một lần:
 
 Chưa điền thì nút "Chơi cùng bạn" tự ẩn. Gói miễn phí của Supabase tạm dừng project sau 1 tuần không ai dùng, vào trang quản lý bấm khôi phục là chạy lại.
 
-Thử trên máy không cần tài khoản: `npm start` rồi `node tools/party.mjs` mở 6 trình duyệt giả lập (cần Chrome và Postgres).
+Thử trên máy không cần tài khoản: `npm start` rồi `node tools/party.mjs` mở 6 trình duyệt giả lập, `node tools/talk.mjs` cho 5 người có mic giả nói chuyện với nhau và đo ai nghe được ai (cần Chrome và Postgres).
 
 ## Cách hoạt động
 
 - Nắng chiếu trực tiếp và bóng đổ tính ngay trong trình duyệt. Ánh sáng trời và ánh sáng dội được nướng sẵn bằng Cycles vào từng đỉnh lưới của toà nhà và một ảnh cho mặt đất.
-- `src/world.js` bố cục, va chạm, tải dữ liệu. `src/materials.js` vật liệu. `src/nature.js` cây, cỏ, lá rụng, đèn. `src/controls.js` điều khiển mèo và camera. `src/animals.js` lông, xương, dáng đi, bóng nắng của mèo và sóc. `src/squirrel.js` hành vi của sóc. `src/sound.js` âm thanh, chỉnh to nhỏ ở dòng `LEVEL` đầu file. `src/touch.js` nút chạm. `src/player.js` con vật của mỗi người chơi, `src/net.js` nối các máy với nhau, `src/together.js` đăng nhập và 5 chỗ, `src/animal.js` email nào ra con nào. `src/main.js` ghép lại.
+- `src/world.js` bố cục, va chạm, tải dữ liệu. `src/materials.js` vật liệu. `src/nature.js` cây, cỏ, lá rụng, đèn. `src/controls.js` điều khiển mèo và camera. `src/animals.js` lông, xương, dáng đi, bóng nắng của mèo và sóc. `src/squirrel.js` hành vi của sóc. `src/voice.js` giọng nói, `src/roster.js` danh sách người chơi. `src/sound.js` âm thanh, chỉnh to nhỏ ở dòng `LEVEL` đầu file. `src/touch.js` nút chạm. `src/player.js` con vật của mỗi người chơi, `src/net.js` nối các máy với nhau, `src/together.js` đăng nhập và 5 chỗ, `src/animal.js` email nào ra con nào. `src/main.js` ghép lại.
 - `npm test` cho 1 triệu bước đi ngẫu nhiên để chắc là không đi xuyên tường, cho sóc chơi thử 39 phút để chắc là nó luôn ở gần, thử phòng 5 người trên mạng chập chờn, và thử luật của cơ sở dữ liệu trên một Postgres thật (bỏ qua nếu máy không có).
 
 ## Xuất lại dữ liệu từ Blender

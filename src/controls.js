@@ -1,4 +1,5 @@
 // You are a cat or a squirrel: camera-relative walking, running, jumping, a camera that follows, and an orbit view of the whole campus.
+import { typing } from './typing.js'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { collide, floorAt, solid } from './world.js'
@@ -6,8 +7,7 @@ const MOVE = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
 export const WALK = 2.6, RUN = 6.8, FOV = 50
 // how wide the animal is, how high its camera sits, and how close and far you can zoom
 const BODY = { cat: { R: .42, eye: .50, dist: 2.6, min: 1.25, near: 1.3 }, squirrel: { R: .2, eye: .25, dist: 1.75, min: .8, near: .85 } }
-// typing a name or an email must not move the animal
-export const typing = e => !!e.target?.closest?.('input,textarea,select,[contenteditable]')
+export { typing }
 export class Controls {
   constructor(camera, el) {
     Object.assign(this, { camera, el, body: BODY.cat, mode: 'walk', keys: new Set(), down: {}, stick: { x: 0, y: 0 }, runBtn: false, pos: { x: -74, y: -13.5 }, foot: 0, lift: 0, vz: 0, heading: 0, turn: 0, still: 0, yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, dist: 2.6, tDist: 2.6, free: 2.6, fov: FOV, v: new THREE.Vector2(), onMode: () => {}, onMove: () => {}, onLand: () => {}, onJump: () => {} })
