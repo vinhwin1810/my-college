@@ -1,7 +1,8 @@
 // The Blender shader graphs rewritten as GLSL on top of MeshStandardMaterial. Direct sun is real-time; sky + bounce light is baked by Cycles.
 import * as THREE from 'three'
 import { LAYOUT_GLSL, LM } from './world.js'
-export const U = { tN: { value: null }, tLM: { value: null }, uTime: { value: 0 }, uSunV: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Color(.74, .62, .52) }, tAM: { value: null }, uAM: { value: [new THREE.Matrix4(), new THREE.Matrix4()] }, uAB: { value: [new THREE.Vector4(0, 0, -99, 1), new THREE.Vector4(0, 0, -99, 1)] } }, TEX = {}
+export const HERD = 6      // most animals at once: five players and the squirrel that plays by itself
+export const U = { tN: { value: null }, tLM: { value: null }, uTime: { value: 0 }, uSunV: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Color(.74, .62, .52) }, tAM: { value: null }, uAN: { value: 0 }, uAM: { value: Array.from({ length: HERD }, () => new THREE.Matrix4()) }, uAB: { value: Array.from({ length: HERD }, () => new THREE.Vector4(0, 0, -99, 1)) } }, TEX = {}
 export function noise3D(n = 64) {                                      // tileable value-noise fbm, 8 base cells per tile
   const lat = {}, rnd = (() => { let s = 1795; return () => (s = Math.imul(s ^ s >>> 15, 2246822519) + 0x9e3779b9 | 0, (s >>> 0) / 4294967296) })(), out = new Float32Array(n ** 3)
   for (const [c, a] of [[8, .54], [16, .29], [32, .17]]) { const L = lat[c] = Float32Array.from({ length: c ** 3 }, rnd), S = n / c, g = (x, y, z) => L[((z % c) * c + y % c) * c + x % c], w = Array.from({ length: n }, (_, i) => { const f = (i % S) / S; return [i / S | 0, f * f * (3 - 2 * f)] })
@@ -24,10 +25,10 @@ vec3 weather(vec3 c,float streak,float grime){vec3 p=vP;float st=fb(vec3(p.x*2.2
  return c*mix(vec3(.62,.60,.52),vec3(1.),rp(0.,.9,p.z/1.6+(big-.5)*1.2));}
 vec3 perturb(vec3 N,vec3 n,vec2 uv){vec3 e=-vViewPosition,q0=dFdx(e),q1=dFdy(e);vec2 a=dFdx(uv),b=dFdy(uv);vec3 u=cross(q1,N),v=cross(N,q0),T=u*a.x+v*b.x,B=u*a.y+v*b.y;float d=max(dot(T,T),dot(B,B)),s=d==0.?0.:inversesqrt(d);return normalize(T*(n.x*s)+B*(n.y*s)+N*n.z);}
 // moving animals: sun shadow from their own depth picture (softer further away) and a little darkness under the belly
-uniform sampler2D tAM;uniform mat4 uAM[2];uniform vec4 uAB[2];
-float animalSun(vec3 P){float r=1.;vec4 w=vec4(P.x,P.z,-P.y,1.);for(int i=0;i<2;i++){vec3 p=(uAM[i]*w).xyz;if(max(abs(p.x),abs(p.y))>.97||p.z>.9||p.z<-9.)continue;float b=0.,k=.012+max(-p.z,0.)*.016,a=h2(floor(P.xy*300.)+floor(P.z*300.))*6.283;
- for(int j=0;j<8;j++){float t=a+float(j)*2.4,g=sqrt((float(j)+.5)/8.)*k;vec2 u=clamp(p.xy+vec2(cos(t),sin(t))*g,-.99,.99)*.5+.5;float q=texture2D(tAM,vec2((u.x+float(i))*.5,u.y)).r;b+=step(10.+p.z+.055,q);}r*=1.-b*.125*smoothstep(-9.,-6.,p.z);}return r;}
-float animalAO(vec3 P){float r=1.;for(int i=0;i<2;i++){vec3 d=P-uAB[i].xyz;float h=uAB[i].w*.36;r*=1.-.62*exp(-dot(d.xy,d.xy)/(h*h))*exp(-max(d.z,0.)/(h*.35))*step(-.6,d.z);}return r;}
+uniform sampler2D tAM;uniform int uAN;uniform mat4 uAM[${HERD}];uniform vec4 uAB[${HERD}];
+float animalSun(vec3 P){float r=1.;vec4 w=vec4(P.x,P.z,-P.y,1.);for(int i=0;i<uAN;i++){vec3 p=(uAM[i]*w).xyz;if(max(abs(p.x),abs(p.y))>.97||p.z>.9||p.z<-9.)continue;float b=0.,k=.012+max(-p.z,0.)*.016,a=h2(floor(P.xy*300.)+floor(P.z*300.))*6.283;
+ for(int j=0;j<8;j++){float t=a+float(j)*2.4,g=sqrt((float(j)+.5)/8.)*k;vec2 u=clamp(p.xy+vec2(cos(t),sin(t))*g,-.99,.99)*.5+.5;float q=texture2D(tAM,vec2((u.x+float(i))/${HERD}.,u.y)).r;b+=step(10.+p.z+.055,q);}r*=1.-b*.125*smoothstep(-9.,-6.,p.z);}return r;}
+float animalAO(vec3 P){float r=1.;for(int i=0;i<uAN;i++){vec3 d=P-uAB[i].xyz;float h=uAB[i].w*.36;r*=1.-.62*exp(-dot(d.xy,d.xy)/(h*h))*exp(-max(d.z,0.)/(h*.35))*step(-.6,d.z);}return r;}
 struct S{vec3 col;float rough;float metal;vec3 n;vec3 jit;vec3 emis;};`
 const MAP = `texture2D(tLM,vec2((vP.x+${-LM.x0}.)/${LM.w}.,(vP.y+${-LM.y0}.)/${LM.h}.)).rgb;E*=E*4.;E=mix(E,uAmb,smoothstep(80.,90.,abs(vP.y))*1.);E=mix(E,uAmb,max(smoothstep(100.,110.,vP.x),smoothstep(-120.,-130.,vP.x)))`
 // animals and their things: the ground picture is black under the front steps, so there they borrow the light from the foot of the steps

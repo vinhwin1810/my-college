@@ -4,7 +4,7 @@
 
 ![Bãi cỏ phía tây, nhìn về Nott Memorial](screenshots/bai-co-phia-tay.jpg)
 
-Khuôn viên quanh Nott Memorial, Union College lúc hoàng hôn, dạo chơi được trong trình duyệt. Bạn là một con mèo Anh lông ngắn, có một con sóc luôn chạy quanh chơi cùng. Dự án cá nhân, không phải trang chính thức của trường.
+Khuôn viên quanh Nott Memorial, Union College lúc hoàng hôn, dạo chơi được trong trình duyệt. Bạn là một con mèo Anh lông ngắn, có một con sóc luôn chạy quanh chơi cùng. Đăng nhập thì chơi chung được tối đa 5 người, mỗi người là mèo hoặc sóc. Dự án cá nhân, không phải trang chính thức của trường.
 
 ## Chạy trên máy
 
@@ -30,11 +30,30 @@ Thêm `?dpr=2` vào địa chỉ để vẽ nét hơn (nặng hơn), `?dpr=1` đ
 
 Mỗi lần push lên nhánh `main`, GitHub Actions tự kiểm tra, build và cập nhật trang.
 
+## Chơi cùng nhau
+
+Không đăng nhập vẫn chơi một mình được. Đăng nhập (Clerk) thì mỗi email được ghép với một con mèo hoặc sóc, đổi lúc nào cũng được. Tối đa 5 người cùng lúc, người thứ 6 chờ tới khi có chỗ.
+
+- **Clerk** giữ tài khoản. **Supabase** lưu bảng `players` (email, tên, con vật) và bảng `seats` (5 chỗ). Luật ở [supabase/schema.sql](supabase/schema.sql): mỗi người chỉ đọc và sửa được hồ sơ của chính mình, và bảng `seats` chỉ có đúng 5 dòng nên không thể có người thứ 6.
+- Chuyển động đi thẳng giữa các trình duyệt (WebRTC), khoảng 15 đến 20 lần mỗi giây. Supabase Realtime chỉ dùng để tìm nhau, và làm đường dự phòng 3 lần mỗi giây khi hai máy không nối thẳng được. Vì nối thẳng nên máy của những người đang chơi chung biết địa chỉ IP của nhau.
+- Đóng trang là trả chỗ ngay. Mất mạng hoặc tắt máy thì chỗ trống lại sau 90 giây. Để trang chạy ngầm 5 phút cũng trả chỗ.
+
+Cài đặt một lần:
+
+1. Clerk: tạo ứng dụng, mở [trang nối Supabase](https://dashboard.clerk.com/setup/supabase), bấm Activate và chép Clerk domain.
+2. Supabase: tạo project. Vào Authentication, Sign In / Providers, thêm nhà cung cấp Clerk với domain vừa chép.
+3. Supabase: mở SQL Editor, dán toàn bộ `supabase/schema.sql` và chạy. Trong Realtime Settings, tắt "Allow public access".
+4. Điền 3 giá trị công khai vào [src/keys.js](src/keys.js). Không bao giờ điền khoá bí mật (`sk_...`, `sb_secret_...`), `npm test` sẽ chặn.
+
+Chưa điền thì nút "Chơi cùng bạn" tự ẩn. Gói miễn phí của Supabase tạm dừng project sau 1 tuần không ai dùng, vào trang quản lý bấm khôi phục là chạy lại.
+
+Thử trên máy không cần tài khoản: `npm start` rồi `node tools/party.mjs` mở 6 trình duyệt giả lập (cần Chrome và Postgres).
+
 ## Cách hoạt động
 
 - Nắng chiếu trực tiếp và bóng đổ tính ngay trong trình duyệt. Ánh sáng trời và ánh sáng dội được nướng sẵn bằng Cycles vào từng đỉnh lưới của toà nhà và một ảnh cho mặt đất.
-- `src/world.js` bố cục, va chạm, tải dữ liệu. `src/materials.js` vật liệu. `src/nature.js` cây, cỏ, lá rụng, đèn. `src/controls.js` điều khiển mèo và camera. `src/animals.js` lông, xương, dáng đi, bóng nắng của mèo và sóc. `src/squirrel.js` hành vi của sóc. `src/sound.js` âm thanh, chỉnh to nhỏ ở dòng `LEVEL` đầu file. `src/touch.js` nút chạm. `src/main.js` ghép lại.
-- `npm test` cho 1 triệu bước đi ngẫu nhiên để chắc là không đi xuyên tường, và cho sóc chơi thử 39 phút để chắc là nó luôn ở gần.
+- `src/world.js` bố cục, va chạm, tải dữ liệu. `src/materials.js` vật liệu. `src/nature.js` cây, cỏ, lá rụng, đèn. `src/controls.js` điều khiển mèo và camera. `src/animals.js` lông, xương, dáng đi, bóng nắng của mèo và sóc. `src/squirrel.js` hành vi của sóc. `src/sound.js` âm thanh, chỉnh to nhỏ ở dòng `LEVEL` đầu file. `src/touch.js` nút chạm. `src/player.js` con vật của mỗi người chơi, `src/net.js` nối các máy với nhau, `src/together.js` đăng nhập và 5 chỗ, `src/animal.js` email nào ra con nào. `src/main.js` ghép lại.
+- `npm test` cho 1 triệu bước đi ngẫu nhiên để chắc là không đi xuyên tường, cho sóc chơi thử 39 phút để chắc là nó luôn ở gần, thử phòng 5 người trên mạng chập chờn, và thử luật của cơ sở dữ liệu trên một Postgres thật (bỏ qua nếu máy không có).
 
 ## Xuất lại dữ liệu từ Blender
 

@@ -1,6 +1,6 @@
 // Fur, skeleton, movement and sun shadow of the cat and the squirrel. Model space: x forward, y up, z right.
 import * as THREE from 'three'
-import { U, make } from './materials.js'
+import { HERD, U, make } from './materials.js'
 import { SUN } from './world.js'
 const lerp = (a, b, t) => a + (b - a) * t, sat = (x, a = 0, b = 1) => Math.min(1, Math.max(0, (x - a) / (b - a))), ss = (a, b, x) => { const t = sat(x, a, b); return t * t * (3 - 2 * t) }, damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt)), curve = (pts, x) => { let i = 1; while (i < pts.length - 1 && x > pts[i][0]) i++; const [a, b] = [pts[i - 1], pts[i]]; return lerp(a[1], b[1], sat(x, a[0], b[0])) }
 // ---------- coats ----------
@@ -67,7 +67,7 @@ class Critter {
     this.legs = ['R', 'L'].flatMap(n => [['f', 'fu' + n, 'fl' + n, 'fp' + n, -1, n], ['h', 'hu' + n, 'hl' + n, 'hp' + n, 1, n]]).map(([k, a, b, c, bend, n]) => { const [p, q, r] = [a, b, c].map(x => this.bind[x].v), d = (u, v) => [Math.hypot(v[0] - u[0], v[1] - u[1]), Math.atan2(v[1] - u[1], v[0] - u[0])], [l1, t1] = d(p, q), [l2, t2] = d(q, r); return { k, a, b, c, bend, n, l1, l2, t1, t2, off: [r[0] - this.foot[k], r[1]] } })
   }
   // fewer layers of fur when it is only a few pixels long
-  detail(d) { const n = Math.max(5, Math.min(this.shells, Math.round(this.shells * 1.7 / (this.kind === 'cat' ? d * .75 : d * 1.15)))); this.layers.value = n; this.fur.geometry.instanceCount = n + 1 }
+  detail(d, most = 99) { const n = Math.max(5, Math.min(this.shells, most, Math.round(this.shells * 1.7 / (this.kind === 'cat' ? d * .75 : d * 1.15)))); this.layers.value = n; this.fur.geometry.instanceCount = n + 1 }
   // absolute pitch of a bone plus where its joint ends up; parents must be set first
   set(n, a, yaw = 0, roll = 0) { const { p, v } = this.bind[n], pa = p ? this.A[p] : 0, b = this.b[n]; if (p) { const q = this.bind[p].v, d = rot(v[0] - q[0], v[1] - q[1], pa); this.J[n] = [this.J[p][0] + d[0], this.J[p][1] + d[1]] } this.A[n] = a; b.rotation.set(roll, yaw, a - pa) }
   hips(x, y, a, yaw = 0) { this.b.hips.position.set(x, y, 0); this.J.hips = [x, y]; this.A.hips = a; this.b.hips.rotation.set(0, yaw, a) }
@@ -119,12 +119,13 @@ export class Squirrel extends Critter {
     this.root.updateMatrixWorld(true); if (s.nut) { const R = this.b.fpR.getWorldPosition(new THREE.Vector3()), L = this.b.fpL.getWorldPosition(new THREE.Vector3()); if (s.up) this.nut.position.copy(R).add(L).multiplyScalar(.5).add(new THREE.Vector3(.010, .004, 0).applyQuaternion(this.root.quaternion).multiplyScalar(this.scale)); else this.nut.position.copy(this.b.head.localToWorld(new THREE.Vector3(.044, -.014, 0))); this.nut.visible = true }
   }
 }
-// ---------- sun shadow of the two animals: a small depth picture taken from the sun, read by every material ----------
+// ---------- sun shadow of the animals: a small depth picture taken from the sun, read by every material ----------
 const X = new THREE.Vector3(0, 1, 0).cross(SUN).normalize(), Y = SUN.clone().cross(X).normalize(), cs = new THREE.Scene(), cc = new THREE.Camera()
 const castMat = () => new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Vector4() }, X: { value: X }, Y: { value: Y }, S: { value: SUN } }, vertexShader: '#include <common>\n#include <skinning_pars_vertex>\nattribute vec4 fur;uniform vec4 c;uniform vec3 X,Y,S;varying float q;void main(){\n#include <skinbase_vertex>\nvec3 objectNormal=normal;vec3 transformed=position+normal*fur.x*.030;\n#include <skinning_vertex>\nvec3 w=transformed-c.xyz;q=10.+dot(w,S);gl_Position=vec4(dot(w,X)/c.w,dot(w,Y)/c.w,-dot(w,S)/4.,1.);}', fragmentShader: 'varying float q;void main(){gl_FragColor=vec4(q,0.,0.,1.);}' })
-export function animalShadows(renderer, list, size = 320) {
-  const rt = new THREE.WebGLRenderTarget(size * 2, size, { type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter }); U.tAM.value = rt.texture; for (const [a] of list) cs.add(a.cast)
-  return () => { const old = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = false; renderer.setRenderTarget(rt); renderer.clear()
-    list.forEach(([a, h], i) => { const c = a.root.position, u = a.cast.material.uniforms.c.value, m = U.uAM.value[i]; u.set(c.x, c.y + h * .3, c.z, h); m.set(X.x, X.y, X.z, 0, Y.x, Y.y, Y.z, 0, SUN.x, SUN.y, SUN.z, 0, 0, 0, 0, 1); const e = m.elements; for (let r = 0; r < 3; r++) { const k = r < 2 ? 1 / h : 1; e[12 + r] = -(e[r] * u.x + e[4 + r] * u.y + e[8 + r] * u.z) * k; for (let q = 0; q < 3; q++) e[q * 4 + r] *= k }
-      rt.viewport.set(i * size, 0, size, size); renderer.setRenderTarget(rt); for (const [b] of list) b.cast.visible = b === a; renderer.render(cs, cc); U.uAB.value[i].set(c.x, -c.z, c.y, h) }); renderer.setRenderTarget(old); renderer.autoClear = ac }
+export function animalShadows(renderer, size = 320) {
+  const rt = new THREE.WebGLRenderTarget(size * HERD, size, { type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter }); U.tAM.value = rt.texture; for (const m of U.uAM.value) m.identity()
+  // list: the animals to draw this frame, nearest first
+  return list => { if (list.length > HERD) list = list.slice(0, HERD); U.uAN.value = list.length; const old = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = false; renderer.setRenderTarget(rt); renderer.clear()
+    for (const b of cs.children) b.visible = false; list.forEach((a, i) => { const h = a.kind === 'cat' ? .92 : .62, c = a.root.position, u = a.cast.material.uniforms.c.value, m = U.uAM.value[i]; u.set(c.x, c.y + h * .3, c.z, h); m.set(X.x, X.y, X.z, 0, Y.x, Y.y, Y.z, 0, SUN.x, SUN.y, SUN.z, 0, 0, 0, 0, 1); const e = m.elements; for (let r = 0; r < 3; r++) { const k = r < 2 ? 1 / h : 1; e[12 + r] = -(e[r] * u.x + e[4 + r] * u.y + e[8 + r] * u.z) * k; for (let q = 0; q < 3; q++) e[q * 4 + r] *= k }
+      rt.viewport.set(i * size, 0, size, size); renderer.setRenderTarget(rt); if (!a.cast.parent) cs.add(a.cast); a.cast.visible = true; renderer.render(cs, cc); a.cast.visible = false; U.uAB.value[i].set(c.x, -c.z, c.y, h) }); renderer.setRenderTarget(old); renderer.autoClear = ac }
 }

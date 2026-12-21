@@ -1,11 +1,15 @@
 import * as THREE from 'three'
 import { BlendFunction, BloomEffect, Effect, EffectComposer, EffectPass, RenderPass } from 'postprocessing'
-import { LITE, SKY_ROT, SUN, bytes, floorAt, height, pathSD, loadBin, loadTex, onProgress, setTotal } from './world.js'
-import { TEX, U, building, ground, noise3D } from './materials.js'
+import { LITE, SKY_ROT, SUN, bytes, clear, collide, floorAt, height, pathSD, loadBin, loadTex, onProgress, setTotal } from './world.js'
+import { HERD, TEX, U, building, ground, noise3D } from './materials.js'
 import { buildGrass, buildLeaves, buildProps, buildTrees } from './nature.js'
-import { Controls } from './controls.js'
+import { Controls, typing } from './controls.js'
 import { Cat, Squirrel, animalShadows } from './animals.js'
 import { Brain } from './squirrel.js'
+import { Body } from './player.js'
+import { follow } from './net.js'
+import { together } from './together.js'
+import { NAME } from './animal.js'
 import { LEVEL, Sound } from './sound.js'
 import { touchControls } from './touch.js'
 const $ = id => document.getElementById(id), qs = new URLSearchParams(location.search), say = t => { $('msg').textContent = t; return new Promise(r => setTimeout(r, 0)) }
@@ -37,8 +41,9 @@ async function start() {
   const rim = new THREE.Shape([[-500, -500], [500, -500], [500, 500], [-500, 500]].map(p => new THREE.Vector2(...p))); rim.holes.push(new THREE.Path([[-165, -110], [-165, 110], [135, 110], [135, -110]].map(p => new THREE.Vector2(...p)))); const rg = new THREE.ShapeGeometry(rim); rg.rotateX(-Math.PI / 2); const outer = new THREE.Mesh(rg, gm); outer.receiveShadow = false; scene.add(outer)
   const trees = buildTrees(list.trees, bin), grass = buildGrass(), leaves = buildLeaves(trees.near), props = buildProps(list.props, bin.lamp, bin.bench); scene.add(trees.group, grass.group, leaves.group, props)
   if (LITE.on) trees.update.bias = .45
-  // ---------- the cat (you) and the squirrel ----------
-  const cat = new Cat(bin.cat, LITE.on ? 11 : 18, bin.nose), pal = new Squirrel(bin.squirrel, LITE.on ? 10 : 16), brain = new Brain({ trees: trees.trunks }); scene.add(cat.root, pal.root, pal.nut); const castAnimals = animalShadows(renderer, [[cat, .92], [pal, .62]], LITE.on ? 224 : 320)
+  // ---------- you (a cat or a squirrel), the people you play with, and the squirrel that plays by itself ----------
+  const build = kind => { const a = kind === 'cat' ? new Cat(bin.cat, LITE.on ? 11 : 18, bin.nose) : new Squirrel(bin.squirrel, LITE.on ? 10 : 16); a.root.visible = false; scene.add(a.root); if (a.nut) scene.add(a.nut); return a }
+  const me = new Body(build).use('cat'), pal = build('squirrel'), brain = new Brain({ trees: trees.trunks }), castAnimals = animalShadows(renderer, LITE.on ? 224 : 320), friends = new Map(), spare = []; pal.root.visible = true
   // ---------- picture ----------
   // AgX as Blender ships it, with the "Medium High Contrast" look applied in log space, then vignette + grain
   const look = { uP: new THREE.Uniform(1.2), uSat: new THREE.Uniform(1.1), uExp: new THREE.Uniform(1), uT: new THREE.Uniform(0) }
@@ -57,37 +62,58 @@ async function start() {
   const go = (i, now) => { if (!VIEWS[i] || busy) return; const f = () => { ctl.place(VIEWS[i][1]); mark(i) }; if (now) return f(); busy = true; $('fade').classList.add('on'); setTimeout(() => { f(); busy = false; $('fade').classList.remove('on') }, 240); $('c').focus({ preventScroll: true }) }
   VIEWS.forEach(([n], i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = n; b.onclick = () => go(i); nav.append(b) })
   const orbit = () => { ctl.setMode(ctl.mode === 'orbit' ? 'walk' : 'orbit'); $('c').focus({ preventScroll: true }) }, help = () => { const h = $('keys').hidden; $('keys').hidden = !h; $('help').setAttribute('aria-expanded', h) }; $('orbit').onclick = orbit; $('help').onclick = help
-  ctl.onMode = m => { { const l = m === 'orbit' ? 'Về với mèo' : 'Nhìn từ trên cao'; $('orbit').lastElementChild.textContent = l; $('orbit').setAttribute('aria-label', l) } $('orbit').setAttribute('aria-pressed', m === 'orbit'); if (m === 'orbit') mark(-1) }; const seen = new Set(); ctl.onMove = k => { seen.add(k); if (k === 'walk') mark(-1); if (k === 'walk' || seen.size > 1) $('hint').classList.add('off') }; setTimeout(() => $('hint').classList.add('off'), 11000)
-  addEventListener('keydown', e => { if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return; const d = /^Digit([1-5])$/.exec(e.code); if (d) go(d[1] - 1); else if (e.code === 'KeyC') orbit(); else if (e.code === 'Escape' && !$('keys').hidden) help() })
-  const sound = new Sound(); for (const n of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(n, () => { if (sound.on) sound.start() }, { capture: true, passive: true }); const mute = () => { sound.set(!sound.on); $('sound').setAttribute('aria-pressed', sound.on) }; $('sound').onclick = mute; addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat && !e.metaKey && !e.ctrlKey) mute() })
-  touchControls(ctl, k => ctl.onMove(k)); ctl.onLand = () => { const p = ctl.pos; sound.step(leaves.dens(p.x, p.y), pathSD(p.x, p.y) < 0, 1.2, { run: .5, rate: .9 }) }
+  ctl.onMode = m => { { const l = m === 'orbit' ? `Về với ${NAME[me.kind]}` : 'Nhìn từ trên cao'; $('orbit').lastElementChild.textContent = l; $('orbit').setAttribute('aria-label', l) } $('orbit').setAttribute('aria-pressed', m === 'orbit'); if (m === 'orbit') mark(-1) }; const seen = new Set(); ctl.onMove = k => { seen.add(k); if (k === 'walk') mark(-1); if (k === 'walk' || seen.size > 1) $('hint').classList.add('off') }; setTimeout(() => $('hint').classList.add('off'), 11000)
+  addEventListener('keydown', e => { if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing(e)) return; const d = /^Digit([1-5])$/.exec(e.code); if (d) go(d[1] - 1); else if (e.code === 'KeyC') orbit(); else if (e.code === 'Escape' && !$('keys').hidden) help() })
+  const sound = new Sound(); for (const n of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(n, () => { if (sound.on) sound.start() }, { capture: true, passive: true }); const mute = () => { sound.set(!sound.on); $('sound').setAttribute('aria-pressed', sound.on) }; $('sound').onclick = mute; addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat && !e.metaKey && !e.ctrlKey && !typing(e)) mute() })
+  touchControls(ctl, k => ctl.onMove(k)); ctl.onLand = () => { const p = ctl.pos, small = me.kind === 'squirrel'; sound.step(leaves.dens(p.x, p.y), pathSD(p.x, p.y) < 0, small ? .6 : 1.2, { run: .5, rate: small ? 1.3 : .9 }) }
+  const setAnimal = kind => { me.use(kind); ctl.setBody(kind); document.body.dataset.animal = kind; $('c').setAttribute('aria-label', `Khuôn viên Union College dạng 3D, bạn điều khiển một con ${NAME[kind]}`); ctl.onMode(ctl.mode) }; setAnimal('cat')
   // ---------- the animals, every frame ----------
-  const pv = new THREE.Vector3(), inView = (x, y) => { pv.set(x, floorAt(x, y) + .2, -y).applyMatrix4(camera.matrixWorldInverse); if (pv.z > -.3) return false; pv.applyMatrix4(camera.projectionMatrix); if (Math.abs(pv.x) > .97 || Math.abs(pv.y) > .97) return false; const p = ctl.pos, cx = camera.position.x, cy = -camera.position.z, a = Math.hypot(p.x - cx, p.y - cy), b = Math.hypot(x - cx, y - cy); return !(b > a && Math.abs(Math.atan2((p.x - cx) * (y - cy) - (p.y - cy) * (x - cx), (p.x - cx) * (x - cx) + (p.y - cy) * (y - cy))) * a < .17) }, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), fwd = new THREE.Vector3(), nor = new THREE.Vector3(), rgt = new THREE.Vector3(); let born = false, palY = 0, tilt = 0, paws = 0, hops = 0, eyeOn = 0
+  const pv = new THREE.Vector3(), inView = (x, y) => { pv.set(x, floorAt(x, y) + .2, -y).applyMatrix4(camera.matrixWorldInverse); if (pv.z > -.3) return false; pv.applyMatrix4(camera.projectionMatrix); if (Math.abs(pv.x) > .97 || Math.abs(pv.y) > .97) return false; const p = ctl.pos, cx = camera.position.x, cy = -camera.position.z, a = Math.hypot(p.x - cx, p.y - cy), b = Math.hypot(x - cx, y - cy); return !(b > a && Math.abs(Math.atan2((p.x - cx) * (y - cy) - (p.y - cy) * (x - cx), (p.x - cx) * (x - cx) + (p.y - cy) * (y - cy))) * a < .17) }, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), fwd = new THREE.Vector3(), nor = new THREE.Vector3(), rgt = new THREE.Vector3(); let born = false, palY = 0, hops = 0
+  let clock = performance.now() / 1000          // the time shown in the current picture
+  const mine = () => ({ t: clock, x: ctl.pos.x, y: ctl.pos.y, heading: ctl.heading, speed: ctl.speed ?? 0, turn: ctl.turn, lift: ctl.lift, vz: ctl.vz, foot: ctl.foot, sit: ctl.still > 3.2 }), net = together({ setAnimal, state: mine, bot: () => brain }), tags = $('tags')
   function animals(dt) {
     const p = ctl.pos, c = Math.cos(ctl.heading), s = Math.sin(ctl.heading), info = { x: p.x, y: p.y, vx: ctl.v.x, vy: ctl.v.y, speed: ctl.speed ?? 0, yaw: ctl.yaw, heading: ctl.heading, spread: Math.min(.42, Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect) * .72) }
-    if (!born) { brain.spawn(info); born = true; palY = floorAt(brain.x, brain.y) } if (dt > 0) brain.update(dt, info, ctl.mode === "walk" ? inView : () => true)
-    // cat
-    const dz = floorAt(p.x + c * .2, p.y + s * .2) - floorAt(p.x - c * .2, p.y - s * .2); tilt += (Math.atan2(Math.max(-.3, Math.min(.3, dz)), .42) - tilt) * (1 - Math.exp(-11 * dt)); cat.root.position.set(p.x, ctl.foot + ctl.lift, -p.y); cat.root.rotation.set(0, ctl.heading, tilt * (1 - cat.sitW), 'YXZ')
-    const bx = brain.x - p.x, by = brain.y - p.y, bd = Math.hypot(bx, by), rel = wrap(Math.atan2(by, bx) - ctl.heading), look = bd < 9 && Math.abs(rel) < 2 && ctl.speed < 4 ? 1 : 0; eyeOn += (look - eyeOn) * (1 - Math.exp(-4 * dt))
-    cat.update(dt, { speed: ctl.speed ?? 0, turn: ctl.turn, sit: ctl.still > 3.2, air: ctl.lift > .02, vy: ctl.vz, lookYaw: rel * eyeOn, lookPitch: eyeOn * Math.atan2((brain.climb ? brain.climb.h : .12) - .42, Math.max(.5, bd)) })
+    if (!born) { brain.spawn(info); born = true; palY = floorAt(brain.x, brain.y) } const room = net.room, there = room && !room.isHost ? room.botTrack.at(clock) : null; if (there) follow(brain, there); else if (dt > 0) brain.update(dt, info, ctl.mode === 'walk' ? inView : () => true)
+    // the others: where they were a moment ago, moving on from there
+    for (const [id, f] of friends) if (!room?.peers.has(id)) { f.hide(); f.tag.remove(); friends.delete(id); spare.push(f) }
+    for (const q of room?.peers.values() ?? []) { const st = q.track.at(clock); if (!st) continue; let f = friends.get(q.id); if (!f) { f = spare.pop() ?? new Body(build); f.tag ??= document.createElement('span'); tags.append(f.tag); friends.set(q.id, f) } f.use(q.animal); f.s = st; f.x = st.x; f.y = st.y; if (f.tag.textContent !== q.name) f.tag.textContent = q.name }
+    const bx = brain.x - p.x, by = brain.y - p.y, bd = Math.hypot(bx, by), all = [{ x: brain.x, y: brain.y, h: brain.climb ? brain.climb.h : .12 }, me, ...friends.values()]; me.x = p.x; me.y = p.y
+    // everybody looks at whoever is closest
+    const nearest = b => { let best, d = 81; for (const o of all) if (o !== b) { const q = (o.x - b.x) ** 2 + (o.y - b.y) ** 2; if (q < d) { d = q; best = o } } return best && { x: best.x, y: best.y, h: best.h ?? best.head } }
+    me.drive(dt, mine(), nearest(me)); for (const f of friends.values()) f.drive(dt, f.s, nearest(f))
     // squirrel: on the ground, or clinging to a trunk
     const k = brain.climb; if (k) { const a = k.tree.at(k.h, k.ang), b = k.tree.at(k.h + .2, k.ang), g = floorAt(k.tree.x, k.tree.y); nor.set(Math.cos(k.ang), 0, -Math.sin(k.ang)); fwd.set(b[0] - a[0], .2, a[1] - b[1]).normalize().multiplyScalar(k.dir); nor.addScaledVector(fwd, -nor.dot(fwd)).normalize(); rgt.crossVectors(fwd, nor); m4.makeBasis(fwd, nor, rgt); q4.setFromRotationMatrix(m4); pal.root.quaternion.slerp(q4, 1 - Math.exp(-12 * dt)); pv.set(k.tree.x + a[0], g + k.h + .05, -k.tree.y - a[1]); pal.root.position.lerp(pv, 1 - Math.exp(-18 * dt)); palY = g }
     else { palY += (floorAt(brain.x, brain.y) - palY) * (1 - Math.exp(-14 * dt)); q4.setFromAxisAngle(nor.set(0, 1, 0), brain.heading); pal.root.quaternion.slerp(q4, 1 - Math.exp(-16 * dt)); pv.set(brain.x, palY + brain.lift, -brain.y); if (pal.root.position.distanceTo(pv) > 1.5) pal.root.position.copy(pv); else pal.root.position.lerp(pv, 1 - Math.exp(-30 * dt)) }
     pal.nut.visible = false; const cr = wrap(Math.atan2(p.y - brain.y, p.x - brain.x) - brain.heading); pal.update(dt, { speed: k ? k.v : brain.v, turn: brain.turn, up: brain.up, hold: brain.hold, dig: brain.dig, nut: brain.nut, flick: brain.flick, air: brain.lift > .02, vy: brain.vz, lookYaw: brain.v < 1 && Math.abs(cr) < 1.6 ? cr : 0 })
     if (!pal.nut.visible && brain.acorn) { const a = brain.acorn; pal.nut.position.set(a.x, floorAt(a.x, a.y) + .045, -a.y); pal.nut.rotation.z = 1.1; pal.nut.visible = true } else pal.nut.rotation.z = 0
-    cat.detail(camera.position.distanceTo(cat.root.position)); pal.detail(camera.position.distanceTo(pal.root.position))
-    // paws
-    const here = pathSD(p.x, p.y) < 0 || ctl.foot > .1, n = Math.floor(cat.phase * 2); if (n !== paws) { paws = n; if (ctl.speed > .4 && ctl.lift <= 0 && ctl.mode === 'walk') { const r = Math.max(0, Math.min(1, (ctl.speed - 3.2) / 2.2)), f = (.6 + .4 * Math.min(1, ctl.speed / 5)) * (n ? 1 : .45); sound.step(leaves.dens(p.x, p.y), here, f, { run: n ? r : 0 }); if (ctl.speed > 1.5 && n) sound.jingle(LEVEL.collar * f) } }
+    me.detail(camera); pal.detail(camera.position.distanceTo(pal.root.position)); for (const f of friends.values()) f.detail(camera, LITE.on ? 7 : 11)
+    herd = [me.rig, ...[pal, ...[...friends.values()].map(f => f.rig)].filter(a => a.root.position.distanceToSquared(camera.position) < 1200).sort((a, b) => a.root.position.distanceToSquared(camera.position) - b.root.position.distanceToSquared(camera.position))].slice(0, LITE.on ? 3 : HERD)          // no shadows beyond 35 m, and only the nearest three on a phone
+    // paws: yours, and those of anybody close by, from the side they are on
+    const here = pathSD(p.x, p.y) < 0 || ctl.foot > .1, small = me.kind === 'squirrel'; if (me.stepped() && ctl.speed > .4 && ctl.lift <= 0 && ctl.mode === 'walk') { const n = me.first, r = Math.max(0, Math.min(1, (ctl.speed - 3.2) / 2.2)), f = (.6 + .4 * Math.min(1, ctl.speed / 5)) * (n ? 1 : .45); sound.step(leaves.dens(p.x, p.y), here, small ? f * .5 : f, small ? { rate: 1.4 } : { run: n ? r : 0 }); if (ctl.speed > 1.5 && n && !small) sound.jingle(LEVEL.collar * f) }
+    for (const f of friends.values()) { const d = Math.hypot(f.x - p.x, f.y - p.y); if (f.stepped() && f.speed > .4 && f.lift <= .02 && d < 14) sound.step(leaves.dens(f.x, f.y), pathSD(f.x, f.y) < 0, (f.kind === 'cat' ? .8 : .35) * (f.first ? 1 : .45) / (1 + d * .45), { rate: f.kind === 'cat' ? 1 : 1.4, pan: Math.max(-1, Math.min(1, -Math.sin(Math.atan2(f.y - p.y, f.x - p.x) - ctl.yaw))) }) }
     const h = Math.floor(pal.phase * 2); if (h !== hops) { hops = h; if (brain.v > .8 && !k && brain.lift <= 0 && bd < 9) sound.step(leaves.dens(brain.x, brain.y), pathSD(brain.x, brain.y) < 0, .30 / (1 + bd * .45), { rate: 1.45, pan: Math.max(-1, Math.min(1, -Math.sin(Math.atan2(by, bx) - ctl.yaw))) }) }
     const cx = camera.position.x, cy = -camera.position.z, a = Math.atan2(-cy, -cx) - ctl.yaw; sound.tick(dt, Math.hypot(cx, cy, 20), ctl.mode === 'walk' ? -Math.sin(a) : 0, ctl.mode === 'orbit' ? 1 : 0)
   }
+  // two animals never stand in each other: you are nudged aside
+  function apart(dt) { const p = ctl.pos; if (ctl.mode !== 'walk') return; for (const f of friends.values()) { let dx = p.x - f.x, dy = p.y - f.y, d = Math.hypot(dx, dy); const want = ctl.body.R * .8 + (f.kind === 'cat' ? .34 : .16); if (d >= want) continue; if (d < .01) { const a = (net.slot ?? 1) * 2.4; dx = Math.cos(a); dy = Math.sin(a); d = 1 } const k = (want - Math.min(d, want)) * (1 - Math.exp(-6 * dt)) / d; p.x += dx * k; p.y += dy * k; collide(p, ctl.body.R) } }
+  // names above heads; fainter when a wall or a tree is in between
+  me.tag = document.createElement('span'); me.tag.className = 'me'; me.tag.hidden = true; tags.append(me.tag)
+  function names() { const w = innerWidth, h = innerHeight, own = net.name; if (!own) me.tag.hidden = true; else if (me.tag.textContent !== own) me.tag.textContent = own; for (const f of own ? [me, ...friends.values()] : friends.values()) { const r = f.rig.root.position; pv.set(r.x, r.y + (f.kind === 'cat' ? .66 : .42), r.z).project(camera); const on = pv.z < 1 && Math.abs(pv.x) < 1.05 && Math.abs(pv.y) < 1.05; f.tag.hidden = !on; if (on) { f.tag.style.transform = `translate(${((pv.x * .5 + .5) * w).toFixed(1)}px,${((.5 - pv.y * .5) * h).toFixed(1)}px) translate(-50%,-100%)`; if (f !== me && frames % 15 === 0) f.tag.classList.toggle('far', ctl.mode === 'walk' && !clear(camera.position.x, -camera.position.z, f.x, f.y, .02)) } } }
+  let herd = [me.rig, pal]
   go(0, true); ctl.update(0); camera.updateMatrixWorld()
   // the sun never moves, so its shadows are drawn once, with every tree at full detail
   trees.update(camera, true); grass.group.visible = false; renderer.shadowMap.needsUpdate = true; await say('Đang chuẩn bị ánh sáng'); renderer.compile(scene, camera)
-  let last = performance.now(), slow = 0, fast = 0, frames = 0; const auto = !qs.has('dpr'), low = LITE.on ? .7 : 1
-  function frame(dt) { U.uTime.value += dt; grade.uniforms.get('uT').value = U.uTime.value; ctl.update(dt); camera.updateMatrixWorld(); animals(dt); castAnimals(); U.uSunV.value.copy(SUN).transformDirection(camera.matrixWorldInverse); if (frames > 0) { trees.update(camera); grass.update(camera) } leaves.update(camera); renderer.info.reset(); composer.render(dt); if (frames++ === 0) grass.group.visible = true }
-  const loop = now => { const raw = (now - last) / 1000; last = now; frame(Math.min(raw, .25)); if (auto && frames > 90 && !document.hidden && raw < .5) { raw > (LITE.on ? 1 / 38 : 1 / 48) ? slow++ : slow = Math.max(0, slow - .5); if (slow > 45 && dpr > low) { dpr = Math.max(low, dpr - .2); slow = 0; size() } } }
+  let last = performance.now(), slow = 0, frames = 0, mean = 1 / 60; const auto = !qs.has('dpr'), low = LITE.on ? .7 : 1, bias = LITE.on ? .3 : .45, span = []
+  // A busy graphics card makes the browser call unevenly (17 ms, 83 ms, 17 ms...), while the pictures still reach the screen at an even pace. So everything moves by the average time, and only a real pause counts as one
+  function pace(now, raw) {
+    if (raw > .25 || (span.length > 5 && raw > .1 && raw > mean * 2.5)) { if (raw > .25) { span.length = 0; clock = now / 1000 - .25; return .25 } return raw } span.push(raw); if (span.length > 12) span.shift(); mean = span.reduce((a, b) => a + b) / span.length
+    return mean + Math.min(.12 * mean, Math.max(-.12 * mean, (now / 1000 - clock - mean) * .1)) }
+  function frame(dt) { clock += dt; U.uTime.value += dt; grade.uniforms.get('uT').value = U.uTime.value; apart(dt); ctl.update(dt); camera.updateMatrixWorld(); animals(dt); names(); castAnimals(herd); U.uSunV.value.copy(SUN).transformDirection(camera.matrixWorldInverse); if (frames > 0) { trees.update(camera); grass.update(camera) } leaves.update(camera); renderer.info.reset(); composer.render(dt); if (frames++ === 0) grass.group.visible = true; net.room?.pulse?.() }
+  const loop = now => { const raw = (now - last) / 1000; last = now; frame(pace(now, raw))
+    // too slow for this computer: first simpler trees further away, little by little, which costs no pause; then once a less sharp picture, which does
+    if (auto && frames > 90 && !document.hidden && raw < .5) { const b = trees.update.bias ?? 1; mean > (LITE.on ? 1 / 38 : 1 / 48) ? slow++ : slow = Math.max(0, slow - .5); if (slow > 30 && b > bias) trees.update.bias = Math.max(bias, b - .012); else if (slow > 150 && dpr > low) { dpr = low; slow = 0; size() } } }
   frame(.016); frame(.016); renderer.setAnimationLoop(loop); onProgress.fn(1); $('load').classList.add('off'); setTimeout(() => $('load').remove(), 1000); $('c').focus({ preventScroll: true })
-  window.W = { cat, pal, brain, sound, LITE, castAnimals, look, THREE, renderer, scene, camera, ctl, trees, grass, leaves, sun, composer, U, go, frame, setDpr: v => { dpr = v; size() }, get dpr() { return dpr } }
+  net.start()
+  window.W = { get cat() { return me.rig }, me, friends, net, setAnimal, pal, brain, sound, LITE, castAnimals, look, THREE, renderer, scene, camera, ctl, trees, grass, leaves, sun, composer, U, go, frame, setDpr: v => { dpr = v; size() }, get dpr() { return dpr } }
 }
 start().catch(e => { console.error(e); $('msg').textContent = 'Không tải được cảnh. Bạn thử tải lại trang nhé.'; $('pct').textContent = e.message })

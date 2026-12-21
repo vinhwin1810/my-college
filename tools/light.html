@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>dev-only: a player without the 3D picture</title><link rel="stylesheet" href="/src/style.css"><body><script type="module">
+const h = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html'); h.querySelectorAll('script').forEach(s => s.remove()); document.body.append(...h.body.childNodes); document.getElementById('load').remove()
+const { together } = await import('/src/together.js'), { packMe } = await import('/src/net.js'); window.me = { x: 0, y: 0, heading: 0, speed: 0, turn: 0, lift: 0, vz: 0, sit: 0 }
+window.W = { net: together({ setAnimal: k => window.kind = k, state: () => ({ ...me }), bot: () => ({ trees: [], x: 0, y: 0 }) }) }; W.net.start()
+</script>

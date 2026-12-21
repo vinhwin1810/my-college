@@ -1,0 +1,23 @@
+// The database rules, on a real Postgres: five places and not one more, and nobody can touch somebody else's row
+import { randomUUID as id } from 'crypto'; import { tempPostgres } from './pg.mjs'
+const db = await tempPostgres(); if (!db) { console.log('no Postgres on this computer: database test skipped'); process.exit(0) }
+const { as, sql } = db; let bad = 0; const ok = (n, c, x = '') => { console.log(c ? 'ok  ' : 'FAIL', n, c ? '' : x); if (!c) bad++ }, no = (n, p) => p.then(v => ok(n, false, 'was allowed: ' + v), e => ok(n + ' (' + e.message.replace('ERROR:  ', '').slice(0, 60) + ')', true))
+try {
+  const U = i => 'user_' + i, tab = {}, join = u => as(u, `select public.join_campus('${tab[u] ??= id()}')`)
+  for (let round = 0; round < 6; round++) { await sql('delete from public.seats'); const r = await Promise.all(Array.from({ length: 12 }, (_, i) => join(U(i)))), got = r.filter(Boolean).sort(); if (got.join() !== '1,2,3,4,5') ok('12 at once, 5 places', false, r.join('|')) } ok('12 people at the same moment, 6 rounds: always exactly places 1 to 5', !bad)
+  await sql('delete from public.seats'); for (let i = 0; i < 5; i++) await join(U(i)); ok('the sixth gets nothing', await join(U(5)) === ''); ok('coming back keeps the same place', await join(U(2)) === '3'); ok('still five', await sql('select count(*) from public.seats') === '5')
+  await as(U(1), `delete from public.seats where user_id='${U(1)}'`); ok('someone leaves, the sixth gets that place', await join(U(5)) === '2')
+  ok('cannot throw out somebody who is playing', await as(U(9), 'with d as (delete from public.seats returning 1) select count(*) from d') === '0')
+  await sql(`alter table public.seats disable trigger touch; update public.seats set seen_at=now()-interval '91 seconds' where slot=4; alter table public.seats enable trigger touch`); ok('an abandoned place is given on after 90 seconds', await join(U(9)) === '4')
+  ok('cannot take over another place', await as(U(8), `with d as (update public.seats set tab='${id()}' returning 1) select count(*) from d`) === '0')
+  await no('no place number 6', as(U(8), `insert into public.seats(slot,tab) values (6,'${id()}')`)); await no('one person, one place', as(U(0), `insert into public.seats(slot,tab) values (1,'${id()}')`)); await no('cannot set the clock', as(U(0), `update public.seats set seen_at='2099-01-01'`)); await no('cannot sit down as somebody else', as(U(8), `insert into public.seats(slot,tab,user_id) values (1,'${id()}','user_0')`)); await no('not signed in: no place', as(null, `select public.join_campus('${id()}')`)); await no('not signed in: cannot look', as(null, 'select * from public.seats'))
+  // profiles
+  const save = (u, n, a) => as(u, `insert into public.players(email,name,animal) values ('${u}@example.com','${n}','${a}') on conflict (user_id) do update set email=excluded.email,name=excluded.name,animal=excluded.animal returning user_id,animal`)
+  ok('save a profile', await save(U(0), 'An', 'cat') === 'user_0|cat'); ok('change the animal later', await save(U(0), 'An', 'squirrel') === 'user_0|squirrel'); await save(U(1), 'Binh', 'cat')
+  ok('only see your own profile', await as(U(0), 'select user_id from public.players') === 'user_0'); ok('cannot change another profile', await as(U(0), `with d as (update public.players set name='x' where user_id='user_1' returning 1) select count(*) from d`) === '0')
+  await no('no other animals', save(U(2), 'C', 'dog')); await no('no long names', save(U(2), 'x'.repeat(21), 'cat')); await no('cannot move a profile to another id', as(U(0), `update public.players set user_id='user_7'`)); await no('cannot write as somebody else', as(U(0), `insert into public.players(user_id,name,animal) values ('user_7','x','cat')`)); await no('not signed in: no profiles', as(null, 'select * from public.players'))
+  // the live channel
+  const speak = (u, t, e = 'broadcast') => as(u, `insert into realtime.messages(topic,extension) values ('${t}','${e}')`, t), hear = (u, t) => as(u, 'select count(*) from realtime.messages', t); await sql(`insert into realtime.messages(topic,extension) values ('campus','broadcast')`)
+  ok('with a place: can speak', await speak(U(0), 'campus') === ''); ok('with a place: can listen', +await hear(U(0), 'campus') > 0); await no('without a place: cannot speak', speak(U(8), 'campus')); ok('without a place: hears nothing', await hear(U(8), 'campus') === '0'); await no('no other channels', speak(U(0), 'other')); await no('not signed in: cannot speak', speak(null, 'campus'))
+} finally { await db.stop() }
+console.log(bad ? bad + ' failed' : 'database rules hold'); process.exit(bad ? 1 : 0)
