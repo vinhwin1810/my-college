@@ -1,0 +1,5 @@
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import *
+nm = sys.argv[-1]; o = next(x for x in bpy.data.objects if x.type == "MESH"); d = o.modifiers.new("d", "DECIMATE"); d.ratio = .22 if "lamp" in nm else 1
+e = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); L, mi, V, C, N = corners(e); U = np.empty(len(e.loops) * 2, np.float32); e.uv_layers[0].data.foreach_get("uv", U); U = U.reshape(-1, 2); od = np.argsort(mi, kind="stable"); L = L.reshape(-1, 3)[od].ravel(); ms = mi[od]; P = C[V][L]; f, iv = weld([(P, 5000), (N[L], 30), (U[L], 4000)])
+print("PROP", nm, len(od), [m.name for m in e.materials]); write(os.path.join(PUB, ("lamp" if "lamp" in nm else "bench") + ".bin"), dict(position=yup(P[f]).astype(np.float32), normal=np.concatenate((np.round(yup(N[L][f]) * 127), np.zeros((len(f), 1))), 1).astype(np.int8), uv=U[L][f].astype(np.float32), index=iv.astype(np.uint32)), groups=[[e.materials[k].name, int(np.where(ms == k)[0][0] * 3), int((ms == k).sum() * 3)] for k in np.unique(ms)])

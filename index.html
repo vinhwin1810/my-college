@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Union College lúc hoàng hôn</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M5 28V17a11 12 0 0 1 22 0v11z' fill='%23b9703a'/><path d='M12 28V19q4-9 8 0v9z' fill='%23231a14'/></svg>">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Khuôn viên Union College dạng 3D"></canvas>
+<header><h1>Nott Memorial</h1><p>Union College, Schenectady</p></header>
+<nav id="views" aria-label="Góc nhìn"></nav>
+<div id="tools"><button id="orbit" type="button" aria-pressed="false">Nhìn từ trên cao</button><button id="help" type="button" aria-expanded="false" aria-controls="keys">Phím điều khiển</button></div>
+<section id="keys" hidden aria-label="Phím điều khiển"><dl>
+<div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Đi lại (hoặc phím mũi tên)</dd></div><div><dt><kbd>Shift</kbd></dt><dd>Giữ để chạy</dd></div><div><dt>Kéo chuột</dt><dd>Nhìn quanh</dd></div><div><dt>Lăn chuột</dt><dd>Zoom</dd></div><div><dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Nhảy tới góc nhìn</dd></div><div><dt><kbd>C</kbd></dt><dd>Đổi giữa đi bộ và nhìn từ trên cao</dd></div></dl></section>
+<p id="hint">Kéo chuột để nhìn quanh, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> để đi</p>
+<div id="load" role="status"><div><h2>Union College</h2><p id="msg">Đang tải khuôn viên</p><div id="track"><i id="bar"></i></div><p id="pct">0%</p></div></div>
+<div id="fade"></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

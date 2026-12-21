@@ -1,0 +1,2 @@
+import { readdirSync, statSync, writeFileSync } from 'fs'
+const ls = d => readdirSync('public/' + d).filter(f => !f.startsWith('.') && f !== 'manifest.json' && f !== 'env.hdr'), sz = d => ls(d).reduce((s, f) => s + statSync(`public/${d}/${f}`).size, 0), total = sz('data') + sz('tex'); writeFileSync('public/data/manifest.json', JSON.stringify({ total, tex: ls('tex') })); console.log('TOTAL MB', (total / 1e6).toFixed(1))

@@ -1,0 +1,4 @@
+// dev-only: compares the live canvas with the Cycles reference on an 8x6 grid
+window.cmp=async()=>{const r=new Image();r.src='/bake/ref.png';await r.decode();const N=[12,8],g=(im,w,h)=>{const c=document.createElement('canvas');c.width=1200;c.height=800;const x=c.getContext('2d');x.drawImage(im,0,0,w,h,0,0,1200,800);return x.getImageData(0,0,1200,800).data};W.go(0,true);W.frame(.016);W.frame(.016);const cv=document.getElementById('c'),a=g(cv,cv.width,cv.height),b=g(r,1200,800),out=[];
+for(let j=0;j<N[1];j++){const row=[];for(let i=0;i<N[0];i++){const s=[0,0,0,0,0,0];let n=0;for(let y=j*100;y<j*100+100;y+=4)for(let x=i*100;x<i*100+100;x+=4){const k=(y*1200+x)*4;for(let q=0;q<3;q++){s[q]+=a[k+q];s[q+3]+=b[k+q]}n++}row.push(s.map(v=>Math.round(v/n)))}out.push(row)}
+const m=(k)=>out.flat().reduce((s,v)=>s+v[k],0)/96|0;return{web:[m(0),m(1),m(2)],ref:[m(3),m(4),m(5)],rows:out.map(r=>r.map(v=>v.slice(0,3).join()+'|'+v.slice(3).join()).join('  '))}}
