@@ -1,0 +1,10 @@
+// Thumb stick on the left, jump and run on the right. Shown on touch screens, or as soon as a finger touches the page.
+export function touchControls(ctl, onUse) {
+  const $ = id => document.getElementById(id), stick = $('stick'), knob = $('knob'), run = $('run'), jump = $('jump'); let id = null, c = [0, 0]; const show = () => document.body.classList.add('touch')
+  if (matchMedia('(pointer:coarse)').matches || new URLSearchParams(location.search).has('touch')) show(); addEventListener('pointerdown', e => { if (e.pointerType === 'touch') show() }, { capture: true })
+  const move = e => { const R = stick.clientWidth * .36; let x = e.clientX - c[0], y = e.clientY - c[1]; const l = Math.hypot(x, y); if (l > R) { x *= R / l; y *= R / l } knob.style.transform = `translate(${x}px,${y}px)`; const m = Math.min(1, l / R), k = m < .14 ? 0 : m / Math.max(l, 1); ctl.stick.x = (e.clientX - c[0]) * k; ctl.stick.y = -(e.clientY - c[1]) * k; if (k) onUse('walk') }
+  const end = () => { id = null; ctl.stick.x = ctl.stick.y = 0; knob.style.transform = ''; stick.classList.remove('on') }
+  stick.addEventListener('pointerdown', e => { e.preventDefault(); if (id !== null) return; id = e.pointerId; try { stick.setPointerCapture(id) } catch { } const r = stick.getBoundingClientRect(); c = [r.left + r.width / 2, r.top + r.height / 2]; stick.classList.add('on'); if (ctl.mode === 'orbit') ctl.setMode('walk'); move(e) }); stick.addEventListener('pointermove', e => { if (e.pointerId === id) move(e) }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addEventListener(n, e => { if (e.pointerId === id) end() })
+  jump.addEventListener('pointerdown', e => { e.preventDefault(); ctl.jump(); onUse('walk') }); jump.addEventListener('click', e => { if (e.detail === 0) ctl.jump() }); run.addEventListener('click', () => { ctl.runBtn = !ctl.runBtn; run.setAttribute('aria-pressed', ctl.runBtn) })
+  addEventListener('blur', end); document.addEventListener('visibilitychange', end); for (const n of ['gesturestart', 'dblclick']) document.addEventListener(n, e => e.preventDefault(), { passive: false })
+}

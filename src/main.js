@@ -1,11 +1,16 @@
 import * as THREE from 'three'
 import { BlendFunction, BloomEffect, Effect, EffectComposer, EffectPass, RenderPass } from 'postprocessing'
-import { SKY_ROT, SUN, bytes, height, loadBin, loadTex, onProgress, setTotal } from './world.js'
+import { LITE, SKY_ROT, SUN, bytes, floorAt, height, pathSD, loadBin, loadTex, onProgress, setTotal } from './world.js'
 import { TEX, U, building, ground, noise3D } from './materials.js'
 import { buildGrass, buildLeaves, buildProps, buildTrees } from './nature.js'
 import { Controls } from './controls.js'
+import { Cat, Squirrel, animalShadows } from './animals.js'
+import { Brain } from './squirrel.js'
+import { LEVEL, Sound } from './sound.js'
+import { touchControls } from './touch.js'
 const $ = id => document.getElementById(id), qs = new URLSearchParams(location.search), say = t => { $('msg').textContent = t; return new Promise(r => setTimeout(r, 0)) }
 onProgress.fn = p => { $('bar').style.transform = `scaleX(${p})`; $('pct').textContent = Math.round(p * 100) + '%' }
+LITE.on = qs.has('lite') ? qs.get('lite') !== '0' : matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 1100
 async function start() {
   const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false, powerPreference: 'high-performance' }); renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; renderer.info.autoReset = false
   // haze: same curve as the Blender compositor, then the ground dissolves into the horizon
@@ -14,7 +19,7 @@ async function start() {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, .12, 900); scene.fog = new THREE.Fog(new THREE.Color(.34, .27, .15), 1, 2)
   const man = await (await fetch('data/manifest.json')).json(); setTotal(man.total); const bin = {}, tex = async (n, f, o) => { TEX[n] = await loadTex('tex/' + f, o) }
   const list = { trees: null, props: null }
-  await Promise.all([...['nott', 'college', 'jac0', 'jac1', 'isl0', 'isl1', 'sml0', 'sml1', 'lamp', 'bench'].map(async n => { bin[n] = await loadBin(n) }), ...['trees', 'props'].map(async n => { list[n] = JSON.parse(new TextDecoder().decode(await bytes(`data/${n}.json`))) }),
+  await Promise.all([...['nott', 'college', 'jac0', 'jac1', 'isl0', 'isl1', 'sml0', 'sml1', 'lamp', 'bench', 'cat', 'nose', 'squirrel'].map(async n => { bin[n] = await loadBin(n) }), ...['trees', 'props'].map(async n => { list[n] = JSON.parse(new TextDecoder().decode(await bytes(`data/${n}.json`))) }),
     ...man.tex.filter(f => f.endsWith('.avif')).map(f => tex(f.slice(0, -5), f, { srgb: f.endsWith('_d.avif') })), ...['jac', 'isl', 'sml'].map(k => tex(k + '_leaf', k + '_leaf.webp', { srgb: true, aniso: 4 })), tex('sky', 'sky.webp', { mip: false }), tex('impostors', 'impostors.webp', { repeat: false }),
     (async () => { U.tLM.value = await loadTex('data/ground_light.png', { repeat: false }) })()])
   await say('Đang dựng cảnh'); U.tN.value = noise3D()
@@ -22,7 +27,7 @@ async function start() {
   const skyMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { t: { value: TEX.sky }, uG: { value: 1 } }, vertexShader: 'varying vec3 d;void main(){d=position;vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.);gl_Position=p.xyww;}',
     fragmentShader: `uniform sampler2D t;uniform float uG;varying vec3 d;void main(){vec3 n=normalize(d);float a=atan(-n.z,n.x)+${SKY_ROT.toFixed(5)},u=.5-a/6.2831853,v=.5+asin(clamp(n.y,-1.,1.))/3.14159265;vec3 c=texture2D(t,vec2(u,max((v*4096.-1792.)/2304.,.002))).rgb;c=c*c*8.*.72*uG;c=mix(c,vec3(.34,.27,.15)*uG/1.48,smoothstep(-.004,-.075,n.y));gl_FragColor=vec4(c,1.);}` })
   const sky = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), skyMat); sky.frustumCulled = false; sky.renderOrder = -10; const es = new THREE.Scene(); es.add(sky); const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(es, 0, .1, 100).texture; pm.dispose(); skyMat.uniforms.uG.value = 1.48; scene.add(sky)
-  const sun = new THREE.DirectionalLight(new THREE.Color(1, .58, .28), 17); sun.castShadow = true; sun.target.position.set(-20, 0, 0); sun.position.copy(SUN).multiplyScalar(260).add(sun.target.position); const sc = sun.shadow; sc.mapSize.set(8192, 4096); Object.assign(sc.camera, { left: -128, right: 128, top: 64, bottom: -26, near: 40, far: 480 }); sc.bias = -.0002; sc.normalBias = .05; sc.radius = 1.4; scene.add(sun, sun.target)
+  const sun = new THREE.DirectionalLight(new THREE.Color(1, .58, .28), 17); sun.castShadow = true; sun.target.position.set(-20, 0, 0); sun.position.copy(SUN).multiplyScalar(260).add(sun.target.position); const sc = sun.shadow; sc.mapSize.set(LITE.on ? 4096 : 8192, LITE.on ? 2048 : 4096); Object.assign(sc.camera, { left: -128, right: 128, top: 64, bottom: -26, near: 40, far: 480 }); sc.bias = LITE.on ? -.0004 : -.0002; sc.normalBias = LITE.on ? .09 : .05; sc.radius = 1.4; scene.add(sun, sun.target)
   // ---------- campus ----------
   // the two college ranges are drawn separately so the one behind the camera costs nothing
   const half = (g, s) => { const p = g.attributes.position, I = g.index.array, out = [], r = new THREE.BufferGeometry(); for (const k in g.attributes) r.setAttribute(k, g.attributes[k]); for (const { start, count, materialIndex } of g.groups) { const a = out.length; for (let i = start; i < start + count; i += 3) if ((p.getZ(I[i]) < 0) === s) out.push(I[i], I[i + 1], I[i + 2]); r.addGroup(a, out.length - a, materialIndex) } r.setIndex(new THREE.BufferAttribute(new Uint32Array(out), 1)); r.boundingSphere = new THREE.Sphere(new THREE.Vector3(11, 8, s ? -51 : 51), 68); return r }
@@ -31,6 +36,9 @@ async function start() {
   const gm = ground(), lawn = new THREE.Mesh(gg, gm); lawn.receiveShadow = true; lawn.frustumCulled = false; scene.add(lawn)
   const rim = new THREE.Shape([[-500, -500], [500, -500], [500, 500], [-500, 500]].map(p => new THREE.Vector2(...p))); rim.holes.push(new THREE.Path([[-165, -110], [-165, 110], [135, 110], [135, -110]].map(p => new THREE.Vector2(...p)))); const rg = new THREE.ShapeGeometry(rim); rg.rotateX(-Math.PI / 2); const outer = new THREE.Mesh(rg, gm); outer.receiveShadow = false; scene.add(outer)
   const trees = buildTrees(list.trees, bin), grass = buildGrass(), leaves = buildLeaves(trees.near), props = buildProps(list.props, bin.lamp, bin.bench); scene.add(trees.group, grass.group, leaves.group, props)
+  if (LITE.on) trees.update.bias = .45
+  // ---------- the cat (you) and the squirrel ----------
+  const cat = new Cat(bin.cat, LITE.on ? 11 : 18, bin.nose), pal = new Squirrel(bin.squirrel, LITE.on ? 10 : 16), brain = new Brain({ trees: trees.trunks }); scene.add(cat.root, pal.root, pal.nut); const castAnimals = animalShadows(renderer, [[cat, .92], [pal, .62]], LITE.on ? 224 : 320)
   // ---------- picture ----------
   // AgX as Blender ships it, with the "Medium High Contrast" look applied in log space, then vignette + grain
   const look = { uP: new THREE.Uniform(1.2), uSat: new THREE.Uniform(1.1), uExp: new THREE.Uniform(1), uT: new THREE.Uniform(0) }
@@ -40,24 +48,46 @@ async function start() {
      R=mat3(.6274,.0691,.0164,.3293,.9195,.0880,.0433,.0113,.8956),Q=mat3(1.6605,-.1246,-.0182,-.5876,1.1329,-.1006,-.0728,-.0083,1.1187);
      vec3 c=R*(max(i.rgb,0.)*uExp);c=A*c;c=clamp((log2(max(c,1e-10))+12.47393)/(4.026069+12.47393),0.,1.);c=agxC(c);float l=dot(c,vec3(.2126,.7152,.0722));c=pow(max(c,0.),vec3(uP));l=dot(c,vec3(.2126,.7152,.0722));c=l+(c-l)*uSat;c=Q*pow(max(B*c,0.),vec3(2.2));
      vec3 s=pow(clamp(c,0.,1.),vec3(1./2.2));vec2 r=uv-.5;s*=1.-dot(r,r)*.32;s+=(hh(floor(uv*resolution)+fract(uT)*311.)-.5)*.018;o=vec4(pow(max(s,0.),vec3(2.2)),i.a);}`, { blendFunction: BlendFunction.SRC, uniforms: new Map(Object.entries(look)) }) } }
-  const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 4 }); composer.addPass(new RenderPass(scene, camera));
+  const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: LITE.on ? 2 : 4 }); composer.addPass(new RenderPass(scene, camera));
   const grade = new Grade(); composer.addPass(new EffectPass(camera, new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.7, luminanceSmoothing: .4, intensity: .28, radius: .7 }), grade))
   let dpr = Math.min(devicePixelRatio, +(qs.get('dpr') ?? 1.25)); const size = () => { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); composer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix() }; addEventListener('resize', size); size()
   // ---------- controls + interface ----------
-  const ctl = new Controls(camera, $('c')), VIEWS = [['Bãi cỏ phía tây', { x: -74, y: -13.5, tx: 0, ty: 2, tz: 14.2, fov: 2 * Math.atan(12 / 35) * 180 / Math.PI }], ['Cửa chính', { x: -29, y: -5.5, tx: -13, ty: .6, tz: 6.2, fov: 58 }], ['North College', { x: -34, y: 27, tx: 4, ty: 47, tz: 7.5, fov: 52 }], ['Hành lang cột', { x: 42.5, y: 41.2, tx: 60, ty: 49.5, tz: 2.6, fov: 55 }], ['Vườn phía đông', { x: 60, y: 14, tx: 2, ty: -1, tz: 13, fov: 50 }]]
+  const ctl = new Controls(camera, $('c')), VIEWS = [['Bãi cỏ phía tây', { x: -74, y: -13.5, tx: 0, ty: 2, tz: 14.2 }], ['Cửa chính', { x: -29, y: -5.5, tx: -13, ty: .6, tz: 6.2 }], ['North College', { x: -34, y: 27, tx: 4, ty: 47, tz: 7.5 }], ['Hành lang cột', { x: 42.5, y: 41.2, tx: 60, ty: 49.5, tz: 2.6 }], ['Vườn phía đông', { x: 60, y: 14, tx: 2, ty: -1, tz: 13 }]]
   const nav = $('views'), mark = i => [...nav.children].forEach((b, k) => b.toggleAttribute('aria-current', false) || b.setAttribute('aria-current', k === i)); let busy = false
   const go = (i, now) => { if (!VIEWS[i] || busy) return; const f = () => { ctl.place(VIEWS[i][1]); mark(i) }; if (now) return f(); busy = true; $('fade').classList.add('on'); setTimeout(() => { f(); busy = false; $('fade').classList.remove('on') }, 240); $('c').focus({ preventScroll: true }) }
   VIEWS.forEach(([n], i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = n; b.onclick = () => go(i); nav.append(b) })
   const orbit = () => { ctl.setMode(ctl.mode === 'orbit' ? 'walk' : 'orbit'); $('c').focus({ preventScroll: true }) }, help = () => { const h = $('keys').hidden; $('keys').hidden = !h; $('help').setAttribute('aria-expanded', h) }; $('orbit').onclick = orbit; $('help').onclick = help
-  ctl.onMode = m => { $('orbit').textContent = m === 'orbit' ? 'Về đi bộ' : 'Nhìn từ trên cao'; $('orbit').setAttribute('aria-pressed', m === 'orbit'); if (m === 'orbit') mark(-1) }; const seen = new Set(); ctl.onMove = k => { seen.add(k); if (k === 'walk') mark(-1); if (seen.size > 1) $('hint').classList.add('off') }; setTimeout(() => $('hint').classList.add('off'), 14000)
+  ctl.onMode = m => { { const l = m === 'orbit' ? 'Về với mèo' : 'Nhìn từ trên cao'; $('orbit').lastElementChild.textContent = l; $('orbit').setAttribute('aria-label', l) } $('orbit').setAttribute('aria-pressed', m === 'orbit'); if (m === 'orbit') mark(-1) }; const seen = new Set(); ctl.onMove = k => { seen.add(k); if (k === 'walk') mark(-1); if (k === 'walk' || seen.size > 1) $('hint').classList.add('off') }; setTimeout(() => $('hint').classList.add('off'), 11000)
   addEventListener('keydown', e => { if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return; const d = /^Digit([1-5])$/.exec(e.code); if (d) go(d[1] - 1); else if (e.code === 'KeyC') orbit(); else if (e.code === 'Escape' && !$('keys').hidden) help() })
-  go(0, true)
+  const sound = new Sound(); for (const n of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(n, () => { if (sound.on) sound.start() }, { capture: true, passive: true }); const mute = () => { sound.set(!sound.on); $('sound').setAttribute('aria-pressed', sound.on) }; $('sound').onclick = mute; addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat && !e.metaKey && !e.ctrlKey) mute() })
+  touchControls(ctl, k => ctl.onMove(k)); ctl.onLand = () => { const p = ctl.pos; sound.step(leaves.dens(p.x, p.y), pathSD(p.x, p.y) < 0, 1.2, { run: .5, rate: .9 }) }
+  // ---------- the animals, every frame ----------
+  const pv = new THREE.Vector3(), inView = (x, y) => { pv.set(x, floorAt(x, y) + .2, -y).applyMatrix4(camera.matrixWorldInverse); if (pv.z > -.3) return false; pv.applyMatrix4(camera.projectionMatrix); if (Math.abs(pv.x) > .97 || Math.abs(pv.y) > .97) return false; const p = ctl.pos, cx = camera.position.x, cy = -camera.position.z, a = Math.hypot(p.x - cx, p.y - cy), b = Math.hypot(x - cx, y - cy); return !(b > a && Math.abs(Math.atan2((p.x - cx) * (y - cy) - (p.y - cy) * (x - cx), (p.x - cx) * (x - cx) + (p.y - cy) * (y - cy))) * a < .17) }, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), fwd = new THREE.Vector3(), nor = new THREE.Vector3(), rgt = new THREE.Vector3(); let born = false, palY = 0, tilt = 0, paws = 0, hops = 0, eyeOn = 0
+  function animals(dt) {
+    const p = ctl.pos, c = Math.cos(ctl.heading), s = Math.sin(ctl.heading), info = { x: p.x, y: p.y, vx: ctl.v.x, vy: ctl.v.y, speed: ctl.speed ?? 0, yaw: ctl.yaw, heading: ctl.heading, spread: Math.min(.42, Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect) * .72) }
+    if (!born) { brain.spawn(info); born = true; palY = floorAt(brain.x, brain.y) } if (dt > 0) brain.update(dt, info, ctl.mode === "walk" ? inView : () => true)
+    // cat
+    const dz = floorAt(p.x + c * .2, p.y + s * .2) - floorAt(p.x - c * .2, p.y - s * .2); tilt += (Math.atan2(Math.max(-.3, Math.min(.3, dz)), .42) - tilt) * (1 - Math.exp(-11 * dt)); cat.root.position.set(p.x, ctl.foot + ctl.lift, -p.y); cat.root.rotation.set(0, ctl.heading, tilt * (1 - cat.sitW), 'YXZ')
+    const bx = brain.x - p.x, by = brain.y - p.y, bd = Math.hypot(bx, by), rel = wrap(Math.atan2(by, bx) - ctl.heading), look = bd < 9 && Math.abs(rel) < 2 && ctl.speed < 4 ? 1 : 0; eyeOn += (look - eyeOn) * (1 - Math.exp(-4 * dt))
+    cat.update(dt, { speed: ctl.speed ?? 0, turn: ctl.turn, sit: ctl.still > 3.2, air: ctl.lift > .02, vy: ctl.vz, lookYaw: rel * eyeOn, lookPitch: eyeOn * Math.atan2((brain.climb ? brain.climb.h : .12) - .42, Math.max(.5, bd)) })
+    // squirrel: on the ground, or clinging to a trunk
+    const k = brain.climb; if (k) { const a = k.tree.at(k.h, k.ang), b = k.tree.at(k.h + .2, k.ang), g = floorAt(k.tree.x, k.tree.y); nor.set(Math.cos(k.ang), 0, -Math.sin(k.ang)); fwd.set(b[0] - a[0], .2, a[1] - b[1]).normalize().multiplyScalar(k.dir); nor.addScaledVector(fwd, -nor.dot(fwd)).normalize(); rgt.crossVectors(fwd, nor); m4.makeBasis(fwd, nor, rgt); q4.setFromRotationMatrix(m4); pal.root.quaternion.slerp(q4, 1 - Math.exp(-12 * dt)); pv.set(k.tree.x + a[0], g + k.h + .05, -k.tree.y - a[1]); pal.root.position.lerp(pv, 1 - Math.exp(-18 * dt)); palY = g }
+    else { palY += (floorAt(brain.x, brain.y) - palY) * (1 - Math.exp(-14 * dt)); q4.setFromAxisAngle(nor.set(0, 1, 0), brain.heading); pal.root.quaternion.slerp(q4, 1 - Math.exp(-16 * dt)); pv.set(brain.x, palY + brain.lift, -brain.y); if (pal.root.position.distanceTo(pv) > 1.5) pal.root.position.copy(pv); else pal.root.position.lerp(pv, 1 - Math.exp(-30 * dt)) }
+    pal.nut.visible = false; const cr = wrap(Math.atan2(p.y - brain.y, p.x - brain.x) - brain.heading); pal.update(dt, { speed: k ? k.v : brain.v, turn: brain.turn, up: brain.up, hold: brain.hold, dig: brain.dig, nut: brain.nut, flick: brain.flick, air: brain.lift > .02, vy: brain.vz, lookYaw: brain.v < 1 && Math.abs(cr) < 1.6 ? cr : 0 })
+    if (!pal.nut.visible && brain.acorn) { const a = brain.acorn; pal.nut.position.set(a.x, floorAt(a.x, a.y) + .045, -a.y); pal.nut.rotation.z = 1.1; pal.nut.visible = true } else pal.nut.rotation.z = 0
+    cat.detail(camera.position.distanceTo(cat.root.position)); pal.detail(camera.position.distanceTo(pal.root.position))
+    // paws
+    const here = pathSD(p.x, p.y) < 0 || ctl.foot > .1, n = Math.floor(cat.phase * 2); if (n !== paws) { paws = n; if (ctl.speed > .4 && ctl.lift <= 0 && ctl.mode === 'walk') { const r = Math.max(0, Math.min(1, (ctl.speed - 3.2) / 2.2)), f = (.6 + .4 * Math.min(1, ctl.speed / 5)) * (n ? 1 : .45); sound.step(leaves.dens(p.x, p.y), here, f, { run: n ? r : 0 }); if (ctl.speed > 1.5 && n) sound.jingle(LEVEL.collar * f) } }
+    const h = Math.floor(pal.phase * 2); if (h !== hops) { hops = h; if (brain.v > .8 && !k && brain.lift <= 0 && bd < 9) sound.step(leaves.dens(brain.x, brain.y), pathSD(brain.x, brain.y) < 0, .30 / (1 + bd * .45), { rate: 1.45, pan: Math.max(-1, Math.min(1, -Math.sin(Math.atan2(by, bx) - ctl.yaw))) }) }
+    const cx = camera.position.x, cy = -camera.position.z, a = Math.atan2(-cy, -cx) - ctl.yaw; sound.tick(dt, Math.hypot(cx, cy, 20), ctl.mode === 'walk' ? -Math.sin(a) : 0, ctl.mode === 'orbit' ? 1 : 0)
+  }
+  go(0, true); ctl.update(0); camera.updateMatrixWorld()
   // the sun never moves, so its shadows are drawn once, with every tree at full detail
   trees.update(camera, true); grass.group.visible = false; renderer.shadowMap.needsUpdate = true; await say('Đang chuẩn bị ánh sáng'); renderer.compile(scene, camera)
-  let last = performance.now(), slow = 0, fast = 0, frames = 0; const auto = !qs.has('dpr')
-  function frame(dt) { U.uTime.value += dt; grade.uniforms.get('uT').value = U.uTime.value; ctl.update(dt); camera.updateMatrixWorld(); U.uSunV.value.copy(SUN).transformDirection(camera.matrixWorldInverse); if (frames > 0) { trees.update(camera); grass.update(camera) } leaves.update(camera); renderer.info.reset(); composer.render(dt); if (frames++ === 0) grass.group.visible = true }
-  const loop = now => { const raw = (now - last) / 1000; last = now; frame(Math.min(raw, .25)); if (auto && frames > 90 && !document.hidden && raw < .5) { raw > 1 / 48 ? slow++ : slow = Math.max(0, slow - .5); if (slow > 45 && dpr > 1) { dpr = Math.max(1, dpr - .25); slow = 0; size() } } }
+  let last = performance.now(), slow = 0, fast = 0, frames = 0; const auto = !qs.has('dpr'), low = LITE.on ? .7 : 1
+  function frame(dt) { U.uTime.value += dt; grade.uniforms.get('uT').value = U.uTime.value; ctl.update(dt); camera.updateMatrixWorld(); animals(dt); castAnimals(); U.uSunV.value.copy(SUN).transformDirection(camera.matrixWorldInverse); if (frames > 0) { trees.update(camera); grass.update(camera) } leaves.update(camera); renderer.info.reset(); composer.render(dt); if (frames++ === 0) grass.group.visible = true }
+  const loop = now => { const raw = (now - last) / 1000; last = now; frame(Math.min(raw, .25)); if (auto && frames > 90 && !document.hidden && raw < .5) { raw > (LITE.on ? 1 / 38 : 1 / 48) ? slow++ : slow = Math.max(0, slow - .5); if (slow > 45 && dpr > low) { dpr = Math.max(low, dpr - .2); slow = 0; size() } } }
   frame(.016); frame(.016); renderer.setAnimationLoop(loop); onProgress.fn(1); $('load').classList.add('off'); setTimeout(() => $('load').remove(), 1000); $('c').focus({ preventScroll: true })
-  window.W = { look, THREE, renderer, scene, camera, ctl, trees, grass, leaves, sun, composer, U, go, frame, setDpr: v => { dpr = v; size() }, get dpr() { return dpr } }
+  window.W = { cat, pal, brain, sound, LITE, castAnimals, look, THREE, renderer, scene, camera, ctl, trees, grass, leaves, sun, composer, U, go, frame, setDpr: v => { dpr = v; size() }, get dpr() { return dpr } }
 }
 start().catch(e => { console.error(e); $('msg').textContent = 'Không tải được cảnh. Bạn thử tải lại trang nhé.'; $('pct').textContent = e.message })

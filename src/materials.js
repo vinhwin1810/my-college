@@ -1,7 +1,7 @@
 // The Blender shader graphs rewritten as GLSL on top of MeshStandardMaterial. Direct sun is real-time; sky + bounce light is baked by Cycles.
 import * as THREE from 'three'
 import { LAYOUT_GLSL, LM } from './world.js'
-export const U = { tN: { value: null }, tLM: { value: null }, uTime: { value: 0 }, uSunV: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Color(.74, .62, .52) } }, TEX = {}
+export const U = { tN: { value: null }, tLM: { value: null }, uTime: { value: 0 }, uSunV: { value: new THREE.Vector3() }, uAmb: { value: new THREE.Color(.74, .62, .52) }, tAM: { value: null }, uAM: { value: [new THREE.Matrix4(), new THREE.Matrix4()] }, uAB: { value: [new THREE.Vector4(0, 0, -99, 1), new THREE.Vector4(0, 0, -99, 1)] } }, TEX = {}
 export function noise3D(n = 64) {                                      // tileable value-noise fbm, 8 base cells per tile
   const lat = {}, rnd = (() => { let s = 1795; return () => (s = Math.imul(s ^ s >>> 15, 2246822519) + 0x9e3779b9 | 0, (s >>> 0) / 4294967296) })(), out = new Float32Array(n ** 3)
   for (const [c, a] of [[8, .54], [16, .29], [32, .17]]) { const L = lat[c] = Float32Array.from({ length: c ** 3 }, rnd), S = n / c, g = (x, y, z) => L[((z % c) * c + y % c) * c + x % c], w = Array.from({ length: n }, (_, i) => { const f = (i % S) / S; return [i / S | 0, f * f * (3 - 2 * f)] })
@@ -23,9 +23,17 @@ vec3 weather(vec3 c,float streak,float grime){vec3 p=vP;float st=fb(vec3(p.x*2.2
  c*=mix(1.-streak,1.,rp(.32,.62,st));c*=mix(.82,1.06,rp(.3,.7,big));float a=max(vBaked.r,max(vBaked.g,vBaked.b));a=a*a*4.;c*=mix(1.-grime*.8,1.,rp(.04,.30,a));
  return c*mix(vec3(.62,.60,.52),vec3(1.),rp(0.,.9,p.z/1.6+(big-.5)*1.2));}
 vec3 perturb(vec3 N,vec3 n,vec2 uv){vec3 e=-vViewPosition,q0=dFdx(e),q1=dFdy(e);vec2 a=dFdx(uv),b=dFdy(uv);vec3 u=cross(q1,N),v=cross(N,q0),T=u*a.x+v*b.x,B=u*a.y+v*b.y;float d=max(dot(T,T),dot(B,B)),s=d==0.?0.:inversesqrt(d);return normalize(T*(n.x*s)+B*(n.y*s)+N*n.z);}
+// moving animals: sun shadow from their own depth picture (softer further away) and a little darkness under the belly
+uniform sampler2D tAM;uniform mat4 uAM[2];uniform vec4 uAB[2];
+float animalSun(vec3 P){float r=1.;vec4 w=vec4(P.x,P.z,-P.y,1.);for(int i=0;i<2;i++){vec3 p=(uAM[i]*w).xyz;if(max(abs(p.x),abs(p.y))>.97||p.z>.9||p.z<-9.)continue;float b=0.,k=.012+max(-p.z,0.)*.016,a=h2(floor(P.xy*300.)+floor(P.z*300.))*6.283;
+ for(int j=0;j<8;j++){float t=a+float(j)*2.4,g=sqrt((float(j)+.5)/8.)*k;vec2 u=clamp(p.xy+vec2(cos(t),sin(t))*g,-.99,.99)*.5+.5;float q=texture2D(tAM,vec2((u.x+float(i))*.5,u.y)).r;b+=step(10.+p.z+.055,q);}r*=1.-b*.125*smoothstep(-9.,-6.,p.z);}return r;}
+float animalAO(vec3 P){float r=1.;for(int i=0;i<2;i++){vec3 d=P-uAB[i].xyz;float h=uAB[i].w*.36;r*=1.-.62*exp(-dot(d.xy,d.xy)/(h*h))*exp(-max(d.z,0.)/(h*.35))*step(-.6,d.z);}return r;}
 struct S{vec3 col;float rough;float metal;vec3 n;vec3 jit;vec3 emis;};`
+const MAP = `texture2D(tLM,vec2((vP.x+${-LM.x0}.)/${LM.w}.,(vP.y+${-LM.y0}.)/${LM.h}.)).rgb;E*=E*4.;E=mix(E,uAmb,smoothstep(80.,90.,abs(vP.y))*1.);E=mix(E,uAmb,max(smoothstep(100.,110.,vP.x),smoothstep(-120.,-130.,vP.x)))`
+// animals and their things: the ground picture is black under the front steps, so there they borrow the light from the foot of the steps
+const NEAR = `vec3(0.);vec2 lp=vP.xy;if(lp.x>-17.8&&lp.x<-12.&&abs(lp.y)<2.7)lp.x=-18.4;E=${MAP.replaceAll('vP.', 'lp.')};E=max(E,uAmb*.09)`
 const T2 = (...n) => n.map(k => `uniform sampler2D ${k};`).join('')
-export function make({ name, surface, tex = [], light = 'attr', vertex, vpars = '', attrs = true, uv = 'uv', params = {}, normalHook = '', defs = {}, spec = 1, sun = 1, amb = 1 }) {
+export function make({ name, surface, tex = [], light = 'attr', vertex, vpars = '', attrs = true, uv = 'uv', params = {}, normalHook = '', defs = {}, spec = 1, sun = 1, amb = 1, dir = 1 }) {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide, ...params }); m.name = name; m.defines = { ...m.defines, USE_UV: '', ...defs }
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U); for (const k of tex) s.uniforms[k] = { value: TEX[k] }
@@ -38,7 +46,8 @@ export function make({ name, surface, tex = [], light = 'attr', vertex, vpars = 
       .replace('#include <color_fragment>', '').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=sf.rough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=sf.metal;')
       .replace('#include <normal_fragment_maps>', normalHook || `normal=perturb(normal,sf.n,${uv === 'uv' ? 'vUv' : 'vP.xy'});normal=normalize(normal+mat3(viewMatrix)*vec3(sf.jit.x,sf.jit.z,-sf.jit.y));`)
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance=sf.emis;')
-      .replace('#include <lights_fragment_maps>', `{vec3 E=${{ attr: 'max(vBaked.rgb*vBaked.rgb*4.,vec3(.040,.034,.030))', map: `texture2D(tLM,vec2((vP.x+${-LM.x0}.)/${LM.w}.,(vP.y+${-LM.y0}.)/${LM.h}.)).rgb;E*=E*4.;E=mix(E,uAmb,smoothstep(80.,90.,abs(vP.y))*1.);E=mix(E,uAmb,max(smoothstep(100.,110.,vP.x),smoothstep(-120.,-130.,vP.x)))`, amb: 'uAmb*vBaked.g' }[light]};E*=${amb.toFixed(2)};irradiance+=E*PI;
+      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&directLight.color*=animalSun(vP)*' + dir.toFixed(2) + ';'))
+      .replace('#include <lights_fragment_maps>', `{vec3 E=${{ attr: 'max(vBaked.rgb*vBaked.rgb*4.,vec3(.040,.034,.030))', map: MAP, item: NEAR, fur: NEAR + ';{float up=inverseTransformDirection(normal,viewMatrix).y*.5+.5;E*=mix(.34,1.22,up*up*(3.-2.*up));}E*=1.*mix(.6,1.,vF.w)*(1.+.45*vF.x*pow(1.-clamp(dot(geometryNormal,geometryViewDir),0.,1.),2.))', amb: 'uAmb*vBaked.g' }[light]};E*=${amb.toFixed(2)}${light === 'fur' ? '' : '*animalAO(vP)'};irradiance+=E*PI;
         #ifdef USE_ENVMAP\nradiance+=getIBLRadiance(geometryViewDir,geometryNormal,material.roughness)*clamp(dot(E,vec3(.45)),0.,1.)*${spec.toFixed(2)};\n#endif\n}`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n{vec3 q=reflectedLight.directSpecular*${sun.toFixed(3)};reflectedLight.directSpecular=q/(1.+max(q.r,max(q.g,q.b))/3.);}`)
   }
   m.customProgramCacheKey = () => name; return m
