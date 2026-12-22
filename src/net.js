@@ -1,6 +1,7 @@
 // Playing together: smooth movement of the others, and the links between the browsers. No graphics and no accounts here, so it can be tested on its own.
 // Movement goes straight from browser to browser (WebRTC). `signal` (a Supabase channel) only introduces people to each other, and carries slow updates for a pair that cannot connect directly.
 import { LIMIT } from './world.js'
+import { KINDS, NAME } from './animal.js'
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), r3 = v => Math.round(v * 1000) / 1000, num = Number.isFinite
 export const FAST = 1 / 15, SLOW = 1 / 3, GONE = 20
 // ---------- what is sent ----------
@@ -41,9 +42,9 @@ export class Room {
   hear(event, m) {
     if (!m || typeof m.from !== 'string' || m.from.length > 40 || m.from === this.id || (m.to && m.to !== this.id)) return; let p = this.peers.get(m.from); if (p) p.seen = this.now()
     if (event === 'hi') {
-      const slot = m.slot | 0, name = clean(m.name), animal = m.animal === 'squirrel' ? 'squirrel' : 'cat'; if (slot < 1 || slot > 5) return; if (slot === this.me().slot) return this.onRival()
+      const slot = m.slot | 0, name = clean(m.name), animal = KINDS.includes(m.animal) ? m.animal : 'cat'; if (slot < 1 || slot > 5) return; if (slot === this.me().slot) return this.onRival()
       for (const q of [...this.peers.values()]) if (q.slot === slot && q.id !== m.from) this.drop(q.id)                       // same place, new page: the old one is gone
-      if (!p) { p = { id: m.from, track: new Track(), seen: this.now(), born: this.now(), open: false, tries: 0 }; this.peers.set(p.id, p) } const came = !p.name; Object.assign(p, { slot, name: name || (animal === 'cat' ? 'Mèo' : 'Sóc'), animal }); came ? this.onPeers(p, true) : this.onPeers()
+      if (!p) { p = { id: m.from, track: new Track(), seen: this.now(), born: this.now(), open: false, tries: 0 }; this.peers.set(p.id, p) } const came = !p.name; Object.assign(p, { slot, name: name || NAME[animal][0].toUpperCase() + NAME[animal].slice(1), animal }); came ? this.onPeers(p, true) : this.onPeers()
       if (!m.to && (!m.same || came)) this.announce({ to: p.id }); if (!p.pc && this.rtc) this.id < p.id ? this.offer(p) : this.ask(p); this.last = ''
     } else if (event === 'bye') this.drop(m.from)
     else if (p && event === 'sdp') this.answer(p, m.d, m.n).catch(e => console.warn('link', e.message))

@@ -1,4 +1,4 @@
-// You are a cat or a squirrel: camera-relative walking, running, jumping, a camera that follows, and an orbit view of the whole campus.
+// You are a cat, a puppy or a squirrel: camera-relative walking, running, jumping, a camera that follows, and an orbit view of the whole campus.
 import { typing } from './typing.js'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -6,7 +6,7 @@ import { collide, floorAt, solid } from './world.js'
 const MOVE = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] }, damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt)), clamp = THREE.MathUtils.clamp, wrap = a => Math.atan2(Math.sin(a), Math.cos(a))
 export const WALK = 2.6, RUN = 6.8, FOV = 50
 // how wide the animal is, how high its camera sits, and how close and far you can zoom
-const BODY = { cat: { R: .42, eye: .50, dist: 2.6, min: 1.25, near: 1.3 }, squirrel: { R: .2, eye: .25, dist: 1.75, min: .8, near: .85 } }
+const BODY = { cat: { R: .42, eye: .50, dist: 2.6, min: 1.25, near: 1.3 }, dog: { R: .42, eye: .54, dist: 2.75, min: 1.3, near: 1.35 }, squirrel: { R: .2, eye: .25, dist: 1.75, min: .8, near: .85 } }
 export { typing }
 export class Controls {
   constructor(camera, el) {

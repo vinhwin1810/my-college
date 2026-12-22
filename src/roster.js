@@ -1,8 +1,9 @@
 // The list of people you play with: their animal, a green ring while they talk, a crossed-out microphone, and how loud you want to hear them.
 import { NAME } from './animal.js'
 import cat from './img/cat.webp'
+import dog from './img/dog.webp'
 import squirrel from './img/squirrel.webp'
-const PIC = { cat, squirrel }, el = (tag, o = {}, ...kids) => { const e = Object.assign(document.createElement(tag), o); e.append(...kids); return e }, icon = d => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`; return t.content.firstChild }, pct = v => Math.round(v * 100) + '%'
+const PIC = { cat, dog, squirrel }, el = (tag, o = {}, ...kids) => { const e = Object.assign(document.createElement(tag), o); e.append(...kids); return e }, icon = d => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`; return t.content.firstChild }, pct = v => Math.round(v * 100) + '%'
 const MIC = '<path d="M9 6.500a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>', CUT = '<path d="M4 4l16 16"/>', EAR = '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/>'
 // a slider from silent to twice as loud. The keys belong to the animal again as soon as you let go
 export function slider(input, out, get, set) { Object.assign(input, { type: 'range', min: 0, max: 200, step: 5 }); const show = v => { out.textContent = pct(v); input.style.setProperty('--at', v * 50 + '%'); input.setAttribute('aria-valuetext', pct(v)) }; input.addEventListener('input', () => { set(input.value / 100); show(input.value / 100) }); input.addEventListener('pointerup', () => document.getElementById('c')?.focus({ preventScroll: true })); return () => { const v = get(); if (Math.abs(input.value / 100 - v) > .004 || !out.textContent) input.value = v * 100; show(v) } }

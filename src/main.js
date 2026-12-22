@@ -4,12 +4,12 @@ import { LITE, SKY_ROT, SUN, bytes, clear, collide, floorAt, height, pathSD, loa
 import { HERD, TEX, U, building, ground, noise3D } from './materials.js'
 import { buildGrass, buildLeaves, buildProps, buildTrees } from './nature.js'
 import { Controls, typing } from './controls.js'
-import { Cat, Squirrel, animalShadows } from './animals.js'
+import { Cat, Dog, Squirrel, animalShadows } from './animals.js'
 import { Brain } from './squirrel.js'
 import { Body } from './player.js'
 import { follow } from './net.js'
 import { together } from './together.js'
-import { NAME } from './animal.js'
+import { KINDS, NAME } from './animal.js'
 import { LEVEL, Sound } from './sound.js'
 import { touchControls } from './touch.js'
 const $ = id => document.getElementById(id), qs = new URLSearchParams(location.search), say = t => { $('msg').textContent = t; return new Promise(r => setTimeout(r, 0)) }
@@ -23,7 +23,7 @@ async function start() {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, .12, 900); scene.fog = new THREE.Fog(new THREE.Color(.34, .27, .15), 1, 2)
   const man = await (await fetch('data/manifest.json')).json(); setTotal(man.total); const bin = {}, tex = async (n, f, o) => { TEX[n] = await loadTex('tex/' + f, o) }
   const list = { trees: null, props: null }
-  await Promise.all([...['nott', 'college', 'jac0', 'jac1', 'isl0', 'isl1', 'sml0', 'sml1', 'lamp', 'bench', 'cat', 'nose', 'squirrel'].map(async n => { bin[n] = await loadBin(n) }), ...['trees', 'props'].map(async n => { list[n] = JSON.parse(new TextDecoder().decode(await bytes(`data/${n}.json`))) }),
+  await Promise.all([...['nott', 'college', 'jac0', 'jac1', 'isl0', 'isl1', 'sml0', 'sml1', 'lamp', 'bench', 'cat', 'nose', 'dog', 'dognose', 'tongue', 'squirrel'].map(async n => { bin[n] = await loadBin(n) }), ...['trees', 'props'].map(async n => { list[n] = JSON.parse(new TextDecoder().decode(await bytes(`data/${n}.json`))) }),
     ...man.tex.filter(f => f.endsWith('.avif')).map(f => tex(f.slice(0, -5), f, { srgb: f.endsWith('_d.avif') })), ...['jac', 'isl', 'sml'].map(k => tex(k + '_leaf', k + '_leaf.webp', { srgb: true, aniso: 4 })), tex('sky', 'sky.webp', { mip: false }), tex('impostors', 'impostors.webp', { repeat: false }),
     (async () => { U.tLM.value = await loadTex('data/ground_light.png', { repeat: false }) })()])
   await say('Đang dựng cảnh'); U.tN.value = noise3D()
@@ -41,8 +41,8 @@ async function start() {
   const rim = new THREE.Shape([[-500, -500], [500, -500], [500, 500], [-500, 500]].map(p => new THREE.Vector2(...p))); rim.holes.push(new THREE.Path([[-165, -110], [-165, 110], [135, 110], [135, -110]].map(p => new THREE.Vector2(...p)))); const rg = new THREE.ShapeGeometry(rim); rg.rotateX(-Math.PI / 2); const outer = new THREE.Mesh(rg, gm); outer.receiveShadow = false; scene.add(outer)
   const trees = buildTrees(list.trees, bin), grass = buildGrass(), leaves = buildLeaves(trees.near), props = buildProps(list.props, bin.lamp, bin.bench); scene.add(trees.group, grass.group, leaves.group, props)
   if (LITE.on) trees.update.bias = .45
-  // ---------- you (a cat or a squirrel), the people you play with, and the squirrel that plays by itself ----------
-  const build = kind => { const a = kind === 'cat' ? new Cat(bin.cat, LITE.on ? 11 : 18, bin.nose) : new Squirrel(bin.squirrel, LITE.on ? 10 : 16); a.root.visible = false; scene.add(a.root); if (a.nut) scene.add(a.nut); return a }
+  // ---------- you (a cat, a puppy or a squirrel), the people you play with, and the squirrel that plays by itself ----------
+  const build = kind => { const a = kind === 'cat' ? new Cat(bin.cat, LITE.on ? 11 : 18, bin.nose) : kind === 'dog' ? new Dog(bin.dog, LITE.on ? 16 : 30, bin.dognose, bin.tongue) : new Squirrel(bin.squirrel, LITE.on ? 10 : 16); a.root.visible = false; scene.add(a.root); if (a.nut) scene.add(a.nut); return a }
   const me = new Body(build).use('cat'), pal = build('squirrel'), brain = new Brain({ trees: trees.trunks }), castAnimals = animalShadows(renderer, LITE.on ? 224 : 320), friends = new Map(), spare = []; pal.root.visible = true
   // ---------- picture ----------
   // AgX as Blender ships it, with the "Medium High Contrast" look applied in log space, then vignette + grain
@@ -66,7 +66,7 @@ async function start() {
   addEventListener('keydown', e => { if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing(e)) return; const d = /^Digit([1-5])$/.exec(e.code); if (d) go(d[1] - 1); else if (e.code === 'KeyC') orbit(); else if (e.code === 'Escape' && !$('keys').hidden) help() })
   const sound = new Sound(); for (const n of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(n, () => { if (sound.on) sound.start() }, { capture: true, passive: true }); const mute = () => { sound.set(!sound.on); $('sound').setAttribute('aria-pressed', sound.on) }; $('sound').onclick = mute; addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat && !e.metaKey && !e.ctrlKey && !typing(e)) mute() })
   touchControls(ctl, k => ctl.onMove(k)); ctl.onLand = () => { const p = ctl.pos, small = me.kind === 'squirrel'; sound.step(leaves.dens(p.x, p.y), pathSD(p.x, p.y) < 0, small ? .6 : 1.2, { run: .5, rate: small ? 1.3 : .9 }) }
-  const setAnimal = kind => { me.use(kind); ctl.setBody(kind); document.body.dataset.animal = kind; $('c').setAttribute('aria-label', `Khuôn viên Union College dạng 3D, bạn điều khiển một con ${NAME[kind]}`); ctl.onMode(ctl.mode) }; setAnimal('cat')
+  const setAnimal = kind => { me.use(kind); ctl.setBody(kind); document.body.dataset.animal = kind; $('c').setAttribute('aria-label', `Khuôn viên Union College dạng 3D, bạn điều khiển một con ${NAME[kind]}`); ctl.onMode(ctl.mode) }; setAnimal(KINDS.includes(qs.get('animal')) ? qs.get('animal') : 'cat')          // ?animal=dog: try one without signing in
   // ---------- the animals, every frame ----------
   const pv = new THREE.Vector3(), inView = (x, y) => { pv.set(x, floorAt(x, y) + .2, -y).applyMatrix4(camera.matrixWorldInverse); if (pv.z > -.3) return false; pv.applyMatrix4(camera.projectionMatrix); if (Math.abs(pv.x) > .97 || Math.abs(pv.y) > .97) return false; const p = ctl.pos, cx = camera.position.x, cy = -camera.position.z, a = Math.hypot(p.x - cx, p.y - cy), b = Math.hypot(x - cx, y - cy); return !(b > a && Math.abs(Math.atan2((p.x - cx) * (y - cy) - (p.y - cy) * (x - cx), (p.x - cx) * (x - cx) + (p.y - cy) * (y - cy))) * a < .17) }, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), fwd = new THREE.Vector3(), nor = new THREE.Vector3(), rgt = new THREE.Vector3(); let born = false, palY = 0, hops = 0
   let clock = performance.now() / 1000          // the time shown in the current picture
@@ -90,16 +90,16 @@ async function start() {
     me.detail(camera); pal.detail(camera.position.distanceTo(pal.root.position)); for (const f of friends.values()) f.detail(camera, LITE.on ? 7 : 11)
     herd = [me.rig, ...[pal, ...[...friends.values()].map(f => f.rig)].filter(a => a.root.position.distanceToSquared(camera.position) < 1200).sort((a, b) => a.root.position.distanceToSquared(camera.position) - b.root.position.distanceToSquared(camera.position))].slice(0, LITE.on ? 3 : HERD)          // no shadows beyond 35 m, and only the nearest three on a phone
     // paws: yours, and those of anybody close by, from the side they are on
-    const here = pathSD(p.x, p.y) < 0 || ctl.foot > .1, small = me.kind === 'squirrel'; if (me.stepped() && ctl.speed > .4 && ctl.lift <= 0 && ctl.mode === 'walk') { const n = me.first, r = Math.max(0, Math.min(1, (ctl.speed - 3.2) / 2.2)), f = (.6 + .4 * Math.min(1, ctl.speed / 5)) * (n ? 1 : .45); sound.step(leaves.dens(p.x, p.y), here, small ? f * .5 : f, small ? { rate: 1.4 } : { run: n ? r : 0 }); if (ctl.speed > 1.5 && n && !small) sound.jingle(LEVEL.collar * f) }
-    for (const f of friends.values()) { const d = Math.hypot(f.x - p.x, f.y - p.y); if (f.stepped() && f.speed > .4 && f.lift <= .02 && d < 14) sound.step(leaves.dens(f.x, f.y), pathSD(f.x, f.y) < 0, (f.kind === 'cat' ? .8 : .35) * (f.first ? 1 : .45) / (1 + d * .45), { rate: f.kind === 'cat' ? 1 : 1.4, pan: Math.max(-1, Math.min(1, -Math.sin(Math.atan2(f.y - p.y, f.x - p.x) - ctl.yaw))) }) }
+    const here = pathSD(p.x, p.y) < 0 || ctl.foot > .1, small = me.kind === 'squirrel'; if (me.stepped() && ctl.speed > .4 && ctl.lift <= 0 && ctl.mode === 'walk') { const n = me.first, r = Math.max(0, Math.min(1, (ctl.speed - 3.2) / 2.2)), f = (.6 + .4 * Math.min(1, ctl.speed / 5)) * (n ? 1 : .45); sound.step(leaves.dens(p.x, p.y), here, small ? f * .5 : f, small ? { rate: 1.4 } : { run: n ? r : 0 }); if (ctl.speed > 1.5 && n && me.kind === 'cat') sound.jingle(LEVEL.collar * f) }
+    for (const f of friends.values()) { const d = Math.hypot(f.x - p.x, f.y - p.y); if (f.stepped() && f.speed > .4 && f.lift <= .02 && d < 14) sound.step(leaves.dens(f.x, f.y), pathSD(f.x, f.y) < 0, (f.kind === 'squirrel' ? .35 : .8) * (f.first ? 1 : .45) / (1 + d * .45), { rate: f.kind === 'squirrel' ? 1.4 : 1, pan: Math.max(-1, Math.min(1, -Math.sin(Math.atan2(f.y - p.y, f.x - p.x) - ctl.yaw))) }) }
     const h = Math.floor(pal.phase * 2); if (h !== hops) { hops = h; if (brain.v > .8 && !k && brain.lift <= 0 && bd < 9) sound.step(leaves.dens(brain.x, brain.y), pathSD(brain.x, brain.y) < 0, .30 / (1 + bd * .45), { rate: 1.45, pan: Math.max(-1, Math.min(1, -Math.sin(Math.atan2(by, bx) - ctl.yaw))) }) }
     const cx = camera.position.x, cy = -camera.position.z, a = Math.atan2(-cy, -cx) - ctl.yaw; sound.tick(dt, Math.hypot(cx, cy, 20), ctl.mode === 'walk' ? -Math.sin(a) : 0, ctl.mode === 'orbit' ? 1 : 0)
   }
   // two animals never stand in each other: you are nudged aside
-  function apart(dt) { const p = ctl.pos; if (ctl.mode !== 'walk') return; for (const f of friends.values()) { let dx = p.x - f.x, dy = p.y - f.y, d = Math.hypot(dx, dy); const want = ctl.body.R * .8 + (f.kind === 'cat' ? .34 : .16); if (d >= want) continue; if (d < .01) { const a = (net.slot ?? 1) * 2.4; dx = Math.cos(a); dy = Math.sin(a); d = 1 } const k = (want - Math.min(d, want)) * (1 - Math.exp(-6 * dt)) / d; p.x += dx * k; p.y += dy * k; collide(p, ctl.body.R) } }
+  function apart(dt) { const p = ctl.pos; if (ctl.mode !== 'walk') return; for (const f of friends.values()) { let dx = p.x - f.x, dy = p.y - f.y, d = Math.hypot(dx, dy); const want = ctl.body.R * .8 + (f.kind === 'squirrel' ? .16 : .34); if (d >= want) continue; if (d < .01) { const a = (net.slot ?? 1) * 2.4; dx = Math.cos(a); dy = Math.sin(a); d = 1 } const k = (want - Math.min(d, want)) * (1 - Math.exp(-6 * dt)) / d; p.x += dx * k; p.y += dy * k; collide(p, ctl.body.R) } }
   // names above heads; fainter when a wall or a tree is in between
   me.tag = document.createElement('span'); me.tag.className = 'me'; me.tag.hidden = true; tags.append(me.tag)
-  function names() { const w = innerWidth, h = innerHeight, own = net.name; me.tag.classList.toggle('talk', !!net.voice?.talk); for (const [id, f] of friends) f.tag.classList.toggle('talk', !!net.voice?.people.get(id)?.talk); if (!own) me.tag.hidden = true; else if (me.tag.textContent !== own) me.tag.textContent = own; for (const f of own ? [me, ...friends.values()] : friends.values()) { const r = f.rig.root.position; pv.set(r.x, r.y + (f.kind === 'cat' ? .66 : .42), r.z).project(camera); const on = pv.z < 1 && Math.abs(pv.x) < 1.05 && Math.abs(pv.y) < 1.05; f.tag.hidden = !on; if (on) { f.tag.style.transform = `translate(${((pv.x * .5 + .5) * w).toFixed(1)}px,${((.5 - pv.y * .5) * h).toFixed(1)}px) translate(-50%,-100%)`; if (f !== me && frames % 15 === 0) f.tag.classList.toggle('far', ctl.mode === 'walk' && !clear(camera.position.x, -camera.position.z, f.x, f.y, .02)) } } }
+  function names() { const w = innerWidth, h = innerHeight, own = net.name; me.tag.classList.toggle('talk', !!net.voice?.talk); for (const [id, f] of friends) f.tag.classList.toggle('talk', !!net.voice?.people.get(id)?.talk); if (!own) me.tag.hidden = true; else if (me.tag.textContent !== own) me.tag.textContent = own; for (const f of own ? [me, ...friends.values()] : friends.values()) { const r = f.rig.root.position; pv.set(r.x, r.y + { cat: .66, dog: .80, squirrel: .42 }[f.kind], r.z).project(camera); const on = pv.z < 1 && Math.abs(pv.x) < 1.05 && Math.abs(pv.y) < 1.05; f.tag.hidden = !on; if (on) { f.tag.style.transform = `translate(${((pv.x * .5 + .5) * w).toFixed(1)}px,${((.5 - pv.y * .5) * h).toFixed(1)}px) translate(-50%,-100%)`; if (f !== me && frames % 15 === 0) f.tag.classList.toggle('far', ctl.mode === 'walk' && !clear(camera.position.x, -camera.position.z, f.x, f.y, .02)) } } }
   let herd = [me.rig, pal]
   go(0, true); ctl.update(0); camera.updateMatrixWorld()
   // the sun never moves, so its shadows are drawn once, with every tree at full detail

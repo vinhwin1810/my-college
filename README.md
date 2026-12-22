@@ -4,7 +4,7 @@
 
 ![Bãi cỏ phía tây, nhìn về Nott Memorial](screenshots/bai-co-phia-tay.jpg)
 
-Khuôn viên quanh Nott Memorial, Union College lúc hoàng hôn, dạo chơi được trong trình duyệt. Bạn là một con mèo Anh lông ngắn, có một con sóc luôn chạy quanh chơi cùng. Đăng nhập thì chơi chung được tối đa 5 người, mỗi người là mèo hoặc sóc. Dự án cá nhân, không phải trang chính thức của trường.
+Khuôn viên quanh Nott Memorial, Union College lúc hoàng hôn, dạo chơi được trong trình duyệt. Bạn là một con mèo Anh lông ngắn, có một con sóc luôn chạy quanh chơi cùng. Đăng nhập thì chơi chung được tối đa 5 người, mỗi người là mèo, chó con hoặc sóc. Dự án cá nhân, không phải trang chính thức của trường.
 
 ## Chạy trên máy
 
@@ -32,7 +32,7 @@ Mỗi lần push lên nhánh `main`, GitHub Actions tự kiểm tra, build và c
 
 ## Chơi cùng nhau
 
-Không đăng nhập vẫn chơi một mình được. Đăng nhập (Clerk) thì mỗi email được ghép với một con mèo hoặc sóc, đổi lúc nào cũng được. Tối đa 5 người cùng lúc, người thứ 6 chờ tới khi có chỗ.
+Không đăng nhập vẫn chơi một mình được. Đăng nhập (Clerk) thì mỗi email được ghép với một con mèo, chó con hoặc sóc, đổi lúc nào cũng được. Tối đa 5 người cùng lúc, người thứ 6 chờ tới khi có chỗ.
 
 - **Clerk** giữ tài khoản. **Supabase** lưu bảng `players` (email, tên, con vật) và bảng `seats` (5 chỗ). Luật ở [supabase/schema.sql](supabase/schema.sql): mỗi người chỉ đọc và sửa được hồ sơ của chính mình, và bảng `seats` chỉ có đúng 5 dòng nên không thể có người thứ 6.
 - Chuyển động đi thẳng giữa các trình duyệt (WebRTC), khoảng 15 đến 20 lần mỗi giây. Supabase Realtime chỉ dùng để tìm nhau, và làm đường dự phòng 3 lần mỗi giây khi hai máy không nối thẳng được. Vì nối thẳng nên máy của những người đang chơi chung biết địa chỉ IP của nhau.
@@ -53,14 +53,14 @@ Thử trên máy không cần tài khoản: `npm start` rồi `node tools/party.
 ## Cách hoạt động
 
 - Nắng chiếu trực tiếp và bóng đổ tính ngay trong trình duyệt. Ánh sáng trời và ánh sáng dội được nướng sẵn bằng Cycles vào từng đỉnh lưới của toà nhà và một ảnh cho mặt đất.
-- `src/world.js` bố cục, va chạm, tải dữ liệu. `src/materials.js` vật liệu. `src/nature.js` cây, cỏ, lá rụng, đèn. `src/controls.js` điều khiển mèo và camera. `src/animals.js` lông, xương, dáng đi, bóng nắng của mèo và sóc. `src/squirrel.js` hành vi của sóc. `src/voice.js` giọng nói, `src/roster.js` danh sách người chơi. `src/sound.js` âm thanh, chỉnh to nhỏ ở dòng `LEVEL` đầu file. `src/touch.js` nút chạm. `src/player.js` con vật của mỗi người chơi, `src/net.js` nối các máy với nhau, `src/together.js` đăng nhập và 5 chỗ, `src/animal.js` email nào ra con nào. `src/main.js` ghép lại.
+- `src/world.js` bố cục, va chạm, tải dữ liệu. `src/materials.js` vật liệu. `src/nature.js` cây, cỏ, lá rụng, đèn. `src/controls.js` điều khiển mèo và camera. `src/animals.js` lông, xương, dáng đi, bóng nắng của mèo, chó con và sóc. `src/squirrel.js` hành vi của sóc. `src/voice.js` giọng nói, `src/roster.js` danh sách người chơi. `src/sound.js` âm thanh, chỉnh to nhỏ ở dòng `LEVEL` đầu file. `src/touch.js` nút chạm. `src/player.js` con vật của mỗi người chơi, `src/net.js` nối các máy với nhau, `src/together.js` đăng nhập và 5 chỗ, `src/animal.js` email nào ra con nào. `src/main.js` ghép lại.
 - `npm test` cho 1 triệu bước đi ngẫu nhiên để chắc là không đi xuyên tường, cho sóc chơi thử 39 phút để chắc là nó luôn ở gần, thử phòng 5 người trên mạng chập chờn, và thử luật của cơ sở dữ liệu trên một Postgres thật (bỏ qua nếu máy không có).
 
 ## Xuất lại dữ liệu từ Blender
 
 Script nằm trong `tools/` (`ground.py`, `buildings.py`, `trees.py`, `props.py`, `impostors.py`, `sky.py`, `textures.mjs`, `sky.mjs`), sau đó chạy `node tools/pack.mjs && node tools/manifest.mjs`. Thư mục `bake/` là file trung gian, trang web không dùng tới. File Blender gốc và `bake/` không có trong repo này vì quá nặng.
 
-`node tools/animals.mjs` nặn lại hình mèo và sóc (không cần Blender), rồi chạy `node tools/manifest.mjs`.
+`node tools/animals.mjs` nặn lại hình mèo và sóc, `node tools/dog.mjs` nặn lại chó con (không cần Blender), rồi chạy `node tools/manifest.mjs`.
 
 `node tools/sounds.mjs <file nền> <file chân mèo> <file chân trần>` chuẩn bị lại âm thanh trong `public/snd` (cần ffmpeg).
 

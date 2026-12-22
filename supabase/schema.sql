@@ -9,10 +9,14 @@ create table if not exists public.players (
   user_id    text primary key default (auth.jwt() ->> 'sub'),
   email      text check (char_length(email) <= 254),
   name       text not null check (char_length(name) between 1 and 20),
-  animal     text not null check (animal in ('cat', 'squirrel')),
+  animal     text not null check (animal in ('cat', 'dog', 'squirrel')),
   created_at timestamptz not null default now(),
   seen_at    timestamptz not null default now()
 );
+
+-- a database made before the puppy came along knows only two animals
+alter table public.players drop constraint if exists players_animal_check;
+alter table public.players add constraint players_animal_check check (animal in ('cat', 'dog', 'squirrel'));
 
 -- ---------- places: slots 1 to 5 are all there is, so a sixth player cannot get in, however many try at once ----------
 create table if not exists public.seats (
